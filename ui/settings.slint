@@ -1,2 +1,244 @@
-import { Page } from "widgets.slint";
-export component SettingsPage inherits Page {}
+import { AppState } from "state.slint";
+import { FileRow } from "types.slint";
+import { Theme } from "theme.slint";
+import { Page, Card, Field, Btn, Chip, Toggle, ValueSlider, Muted, Body, SectionTitle } from "widgets.slint";
+
+component ImportItem inherits Rectangle {
+    in property <FileRow> file;
+    height: 52px;
+    border-radius: 10px;
+    background: ta.pressed ? Theme.surface2 : Theme.bg;
+    accessible-role: button;
+    accessible-label: "Import " + file.name;
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        spacing: 1px;
+        Text {
+            text: root.file.name;
+            color: Theme.text;
+            font-size: 13px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            text: root.file.folder;
+            color: Theme.muted;
+            font-size: 11px;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { AppState.import-file(root.file.path); }
+    }
+}
+
+export component SettingsPage inherits Page {
+    Card {
+        SectionTitle { text: "Sync"; }
+        Muted {
+            text: "Keep the phone and computer in step over your home Wi-Fi. Turn on sharing on one device (usually the computer), then enter its address and code on the other.";
+            font-size: 13px;
+        }
+        Toggle {
+            text: "Let other devices sync with this one";
+            hint: "Brewlog must be open here while the other device syncs.";
+            checked <=> AppState.host-enabled;
+            toggled(on) => { AppState.set-host(on); }
+        }
+        if AppState.host-enabled: Rectangle {
+            border-radius: 12px;
+            background: Theme.accent-soft;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 6px;
+                Muted { text: "On the other device, enter:"; }
+                HorizontalLayout {
+                    Body { text: "Address"; }
+                    Text {
+                        text: AppState.host-info == "" ? "starting…" : AppState.host-info;
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 800;
+                        horizontal-alignment: right;
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    Body { text: "Pairing code"; }
+                    Text {
+                        text: AppState.pairing-code;
+                        color: Theme.accent;
+                        font-size: 22px;
+                        font-weight: 800;
+                        horizontal-alignment: right;
+                        letter-spacing: 3px;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    Btn {
+                        text: "New code";
+                        kind: 2;
+                        compact: true;
+                        clicked => { AppState.new-code(); }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+        Body { text: "Sync with another device"; font-weight: 700; }
+        HorizontalLayout {
+            spacing: 10px;
+            Field {
+                label: "Its address";
+                placeholder: "192.168.1.20:8765";
+                text <=> AppState.remote-addr;
+                horizontal-stretch: 2;
+            }
+            Field {
+                label: "Pairing code";
+                placeholder: "123456";
+                input-type: InputType.number;
+                text <=> AppState.remote-code;
+                horizontal-stretch: 1;
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Btn {
+                text: AppState.syncing ? "Syncing…" : "Sync now";
+                enabled: !AppState.syncing;
+                has-icon: true;
+                icon: @image-url("icons/sync.svg");
+                horizontal-stretch: 1;
+                clicked => { AppState.sync-now(); }
+            }
+            Btn {
+                text: "Test";
+                kind: 1;
+                clicked => { AppState.test-remote(); }
+            }
+        }
+        if AppState.sync-status != "": Muted {
+            text: AppState.sync-status;
+            font-size: 13px;
+        }
+    }
+
+    Card {
+        SectionTitle { text: "Export"; }
+        Muted {
+            text: "Saves two spreadsheets (brews and coffees, as CSV) and a full backup (JSON) to:\n" + AppState.export-dir;
+            font-size: 13px;
+        }
+        HorizontalLayout {
+            alignment: start;
+            Btn {
+                text: "Export now";
+                clicked => { AppState.export-all(); }
+            }
+        }
+        if AppState.export-status != "": Muted {
+            text: AppState.export-status;
+            font-size: 13px;
+        }
+    }
+
+    Card {
+        SectionTitle { text: "Import a backup"; }
+        Muted {
+            text: "Adds coffees and brews from a Brewlog JSON backup. Nothing is lost: newer entries always win.";
+            font-size: 13px;
+        }
+        for f in AppState.import-files: ImportItem { file: f; }
+        if AppState.import-files.length == 0: Muted {
+            text: "No backups found in your Brewlog or Downloads folder. Type a file path instead:";
+            font-size: 13px;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Field {
+                placeholder: "/path/to/brewlog-backup.json";
+                text <=> AppState.import-path;
+            }
+            VerticalLayout {
+                alignment: end;
+                horizontal-stretch: 0;
+                Btn {
+                    text: "Import";
+                    kind: 1;
+                    clicked => { AppState.import-file(AppState.import-path); }
+                }
+            }
+        }
+        if AppState.import-status != "": Muted {
+            text: AppState.import-status;
+            font-size: 13px;
+        }
+    }
+
+    Card {
+        SectionTitle { text: "Preferences"; }
+        ValueSlider {
+            label: "A brew counts as liked from";
+            minimum: 5;
+            maximum: 10;
+            step: 0.5;
+            value <=> AppState.liked-threshold;
+            value-text: (round(self.value * 2) / 2) + " / 10";
+            left-label: "5";
+            mid-label: "7.5";
+            right-label: "10";
+            changed => { AppState.save-prefs(); }
+        }
+        Toggle {
+            text: "Higher click number = coarser grind";
+            hint: "True for most grinders (Comandante, 1Zpresso, Niche, Baratza). Used by the next-brew tips.";
+            checked <=> AppState.coarser-is-higher;
+            toggled => { AppState.save-prefs(); }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            Muted { text: "Theme"; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Chip {
+                    text: "System";
+                    selected: Theme.mode == 0;
+                    clicked => {
+                        Theme.mode = 0;
+                        AppState.save-prefs();
+                    }
+                }
+                Chip {
+                    text: "Light";
+                    selected: Theme.mode == 1;
+                    clicked => {
+                        Theme.mode = 1;
+                        AppState.save-prefs();
+                    }
+                }
+                Chip {
+                    text: "Dark";
+                    selected: Theme.mode == 2;
+                    clicked => {
+                        Theme.mode = 2;
+                        AppState.save-prefs();
+                    }
+                }
+            }
+        }
+    }
+
+    Muted {
+        text: "Brewlog " + AppState.version + " · data: " + AppState.data-location;
+        horizontal-alignment: center;
+    }
+}

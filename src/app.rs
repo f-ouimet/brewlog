@@ -9,7 +9,7 @@ use crate::model::{Journal, now_ms};
 use crate::paths::Paths;
 use crate::stats::{GroupBy, SortBy, group};
 use crate::store::{Settings, load_journal, load_settings, new_pairing_code, save_journal, save_settings};
-use crate::sync::{SyncServer, lan_addresses, normalize_addr, ping, sync_with};
+use crate::sync::{SyncServer, lan_addresses, normalize_addr, ping, sync_with_stats};
 use crate::tips::next_brew_tips;
 use crate::view;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
@@ -237,9 +237,16 @@ fn refresh_insights(ctx: &Ctx, ui: &AppWindow) {
 }
 
 fn refresh_imports(ctx: &Ctx, ui: &AppWindow) {
-    let files = import_candidates(&ctx.paths.import_dirs);
-    let names = files.iter().take(12).map(|p| p.display().to_string()).collect();
-    ui.global::<AppState>().set_import_files(strings(names));
+    let rows = import_candidates(&ctx.paths.import_dirs)
+        .iter()
+        .take(12)
+        .map(|p| FileRow {
+            name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().into(),
+            folder: p.parent().map(|d| d.display().to_string()).unwrap_or_default().into(),
+            path: p.display().to_string().into(),
+        })
+        .collect();
+    ui.global::<AppState>().set_import_files(model(rows));
 }
 
 fn load_settings_into_ui(ctx: &Ctx, ui: &AppWindow) {
@@ -339,29 +346,25 @@ fn start_sync(ctx: &Ctx, ui: &AppWindow, quiet: bool) {
     let file = ctx.paths.journal_file();
     std::thread::spawn(move || {
         let snapshot = lock(&journal).clone();
-        let result = sync_with(&addr, &code, &snapshot).map(|remote| {
+        let result = sync_with_stats(&addr, &code, &snapshot).map(|r| {
             let mut j = lock(&journal);
-            let stats = merge(&mut j, &remote);
+            let received = merge(&mut j, &r.journal);
             let _ = save_journal(&file, &j);
-            stats
+            (received, r.sent)
         });
         let _ = slint::invoke_from_event_loop(move || {
             with_ctx(|ctx, ui| {
                 let st = ui.global::<AppState>();
                 st.set_syncing(false);
                 match result {
-                    Ok(stats) => {
+                    Ok((received, sent)) => {
                         let when = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
                         ctx.settings.borrow_mut().last_sync = when.clone();
                         save_prefs(ctx);
-                        let what = if stats.changed() {
-                            format!("{} new, {} updated", stats.added, stats.updated)
-                        } else {
-                            "already up to date".to_string()
-                        };
+                        let what = sync_summary(received, sent);
                         st.set_sync_status(format!("Synced {when}: {what}").into());
                         refresh_all(ctx, ui);
-                        if !quiet || stats.changed() {
+                        if !quiet || received.changed() {
                             toast(ui, &format!("Synced: {what}"));
                         }
                     }
@@ -370,6 +373,20 @@ fn start_sync(ctx: &Ctx, ui: &AppWindow, quiet: bool) {
             })
         });
     });
+}
+
+/// "received 3 new, sent 1 new" / "already up to date".
+fn sync_summary(received: crate::merge::MergeStats, sent: crate::merge::MergeStats) -> String {
+    let part = |verb: &str, s: crate::merge::MergeStats| -> Option<String> {
+        match (s.added, s.updated) {
+            (0, 0) => None,
+            (a, 0) => Some(format!("{verb} {a} new")),
+            (0, u) => Some(format!("{verb} {u} updated")),
+            (a, u) => Some(format!("{verb} {a} new, {u} updated")),
+        }
+    };
+    let parts: Vec<String> = [part("received", received), part("sent", sent)].into_iter().flatten().collect();
+    if parts.is_empty() { "already up to date".into() } else { parts.join("; ") }
 }
 
 // ---------------------------------------------------------------- wiring

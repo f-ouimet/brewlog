@@ -4,7 +4,7 @@
 //! The other (usually the phone) sends its whole journal; the host merges it,
 //! saves, and replies with the merged journal, which the phone merges too.
 
-use crate::merge::merge;
+use crate::merge::{MergeStats, merge};
 use crate::model::{Journal, SCHEMA};
 use std::io::Read;
 use std::sync::{Arc, Mutex};
@@ -76,15 +76,18 @@ fn handle(mut req: tiny_http::Request, code: &str, journal: &Mutex<Journal>, on_
                     None if body.len() > MAX_BODY => json_response(413, "{\"error\":\"too large\"}".into()),
                     None => json_response(400, "{\"error\":\"not a brewlog journal\"}".into()),
                     Some(incoming) => {
-                        let (changed, merged) = {
+                        let (stats, merged) = {
                             let mut j = journal.lock().unwrap_or_else(|e| e.into_inner());
                             let stats = merge(&mut j, &incoming);
-                            (stats.changed(), serde_json::to_string(&*j).unwrap_or_default())
+                            (stats, serde_json::to_string(&*j).unwrap_or_default())
                         };
-                        if changed {
+                        if stats.changed() {
                             on_change();
                         }
-                        json_response(200, merged)
+                        let header = format!("{},{}", stats.added, stats.updated);
+                        json_response(200, merged).with_header(
+                            tiny_http::Header::from_bytes("X-Brewlog-Merged", header).expect("ascii header"),
+                        )
                     }
                 }
             }
@@ -112,9 +115,20 @@ fn unreachable(addr: &str) -> String {
     format!("Can't reach {addr}. Is Brewlog open there with phone sync on?")
 }
 
+/// What a sync returned: the host's merged journal, and what the host took from us.
+pub struct SyncResult {
+    pub journal: Journal,
+    pub sent: MergeStats,
+}
+
 /// Sends `local` to the host and returns the host's merged journal.
 /// The caller merges the result into its own journal and saves.
 pub fn sync_with(addr: &str, code: &str, local: &Journal) -> Result<Journal, String> {
+    sync_with_stats(addr, code, local).map(|r| r.journal)
+}
+
+/// Like [`sync_with`], also reporting how many of our records the host added or updated.
+pub fn sync_with_stats(addr: &str, code: &str, local: &Journal) -> Result<SyncResult, String> {
     let addr = normalize_addr(addr);
     let mut resp = agent()
         .post(&format!("http://{addr}/api/sync"))
@@ -122,12 +136,22 @@ pub fn sync_with(addr: &str, code: &str, local: &Journal) -> Result<Journal, Str
         .send_json(local)
         .map_err(|_| unreachable(&addr))?;
     match resp.status().as_u16() {
-        200 => resp
-            .body_mut()
-            .with_config()
-            .limit(MAX_BODY as u64 * 2)
-            .read_json::<Journal>()
-            .map_err(|_| format!("{addr} answered, but not like a Brewlog app")),
+        200 => {
+            let sent = resp
+                .headers()
+                .get("X-Brewlog-Merged")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.split_once(','))
+                .map(|(a, u)| MergeStats { added: a.trim().parse().unwrap_or(0), updated: u.trim().parse().unwrap_or(0) })
+                .unwrap_or_default();
+            let journal = resp
+                .body_mut()
+                .with_config()
+                .limit(MAX_BODY as u64 * 2)
+                .read_json::<Journal>()
+                .map_err(|_| format!("{addr} answered, but not like a Brewlog app"))?;
+            Ok(SyncResult { journal, sent })
+        }
         401 => Err("Wrong pairing code".into()),
         413 => Err("Journal too large to sync".into()),
         s => Err(format!("{addr} answered with error {s}")),

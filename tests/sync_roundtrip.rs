@@ -1,6 +1,6 @@
 use brewlog::merge::merge;
 use brewlog::model::{Brew, Coffee, Journal};
-use brewlog::sync::{SyncServer, ping, sync_with};
+use brewlog::sync::{SyncServer, ping, sync_with, sync_with_stats};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -94,4 +94,17 @@ fn ping_reaches_host() {
     let h = host(Journal::default());
     assert!(ping(&h.addr).is_ok());
     assert!(ping(&format!("127.0.0.1:{}", free_port())).unwrap_err().contains("Can't reach"));
+}
+
+#[test]
+fn host_reports_what_it_received() {
+    let h = host(Journal::default());
+    let mut phone = Journal::default();
+    let c = phone.upsert_coffee(Coffee::default());
+    phone.upsert_brew(Brew { coffee_id: c, ..Brew::default() });
+    let r = sync_with_stats(&h.addr, "123456", &phone).unwrap();
+    assert_eq!(r.sent.added, 2);
+    assert_eq!(r.journal.coffees.len(), 1);
+    let again = sync_with_stats(&h.addr, "123456", &phone).unwrap();
+    assert!(!again.sent.changed());
 }

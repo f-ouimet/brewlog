@@ -1,4 +1,4 @@
-import { CoffeeRow, BrewRow, TipRow, CoffeeView, CoffeeForm, BrewForm, LikedRow, WorkedRow } from "types.slint";
+import { CoffeeRow, BrewRow, TipRow, CoffeeView, CoffeeForm, BrewForm, LikedRow, WorkedRow, FileRow } from "types.slint";
 
 // All screen state and actions. Rust fills the lists and handles the callbacks.
 export global AppState {
@@ -64,7 +64,7 @@ export global AppState {
     in property <bool> syncing;
     in property <string> export-dir;
     in property <string> export-status;
-    in property <[string]> import-files;
+    in property <[FileRow]> import-files;
     in-out property <string> import-path;
     in property <string> import-status;
     in-out property <float> liked-threshold: 8;
