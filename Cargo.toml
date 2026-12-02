@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.92"
 description = "Coffee tasting journal for Linux and Android"
 license = "MIT"
+readme = "README.md"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -23,6 +24,48 @@ slint = { version = "1.19", default-features = false, features = ["std", "compat
 
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06", "renderer-femtovg"] }
+
+# ---- Android packaging (cargo apk2 build --release --lib) ----
+[package.metadata.android]
+package = "dev.brewlog.app"
+apk_name = "brewlog"
+build_targets = ["aarch64-linux-android", "armv7-linux-androideabi"]
+resources = "android/res"
+strip = "strip"
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 35
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
+# Only needed (and only requested) on Android 9 and older, for exports to Download/.
+[[package.metadata.android.uses_permission]]
+name = "android.permission.WRITE_EXTERNAL_STORAGE"
+max_sdk_version = 28
+
+[package.metadata.android.application]
+label = "Brewlog"
+icon = "@mipmap/ic_launcher"
+theme = "@android:style/Theme.DeviceDefault.NoActionBar"
+# Wi-Fi sync talks plain HTTP to the computer on the home network.
+uses_cleartext_traffic = true
+
+[[package.metadata.android.application.activity]]
+name = "android.app.NativeActivity"
+label = "Brewlog"
+launch_mode = "singleTop"
+exported = true
+config_changes = "orientation|keyboardHidden|keyboard|screenSize|screenLayout|smallestScreenSize|uiMode|density|navigation|fontScale|locale"
+
+[[package.metadata.android.application.activity.meta_data]]
+name = "android.app.lib_name"
+value = "brewlog"
+
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.MAIN"]
+categories = ["android.intent.category.LAUNCHER"]
 
 [build-dependencies]
 slint-build = "1.19"

@@ -1,7 +1,7 @@
 //! Sample journal, loaded only when `BREWLOG_DEMO` is set and the journal is
 //! empty. Used for screenshots and trying the app out.
 
-use crate::model::{Brew, Coffee, Journal, now_ms};
+use crate::model::{Brew, BrewStep, Coffee, Journal, now_ms};
 
 const DAY: i64 = 86_400_000;
 
@@ -55,7 +55,20 @@ pub fn demo_journal() -> Journal {
         (2, 0, "V60", 21.0, 15.0, 96.0, 250.0, 195, 0, 0, 8.5, "Best so far for this one"),
     ];
     for (c, days, method, clicks, g, temp, ml, secs, ab, st, score, notes) in brews {
+        // Pour-overs get a bloom plus two equal pours.
+        let steps = if matches!(method, "V60" | "Kalita Wave") {
+            let bloom = (g * 3.0 / 5.0).round() * 5.0;
+            let pour = ((ml - bloom) / 2.0).round();
+            vec![
+                BrewStep { water_ml: Some(bloom), at_s: Some(0) },
+                BrewStep { water_ml: Some(pour), at_s: Some(45) },
+                BrewStep { water_ml: Some(ml - bloom - pour), at_s: Some(90) },
+            ]
+        } else {
+            Vec::new()
+        };
         j.upsert_brew(Brew {
+            steps,
             coffee_id: ids[c].clone(),
             brewed_at: now - days * DAY - 3 * 3_600_000,
             method: method.into(),

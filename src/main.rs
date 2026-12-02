@@ -1,3 +1,5 @@
 fn main() -> Result<(), slint::PlatformError> {
-    brewlog::app::run(brewlog::paths::Paths::desktop())
+    let paths = brewlog::paths::Paths::desktop();
+    brewlog::install_crash_log(paths.data_dir.clone());
+    brewlog::app::run(paths)
 }
