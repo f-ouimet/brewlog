@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- The cup from icon.svg, scaled into the adaptive-icon safe zone
+       (the central 66 of 108 units, which every launcher shape keeps). -->
+  <g transform="translate(54 54) scale(0.142) translate(-280 -258)">
+    <g fill="none" stroke="#f6eadc" stroke-linecap="round" stroke-width="22">
+      <path d="M206 92c-18 22 18 38 0 62M262 92c-18 22 18 38 0 62M318 92c-18 22 18 38 0 62" opacity="0.85"/>
+    </g>
+    <path d="M136 196h240v92c0 70-54 120-120 120s-120-50-120-120z" fill="#f6eadc"/>
+    <path d="M376 222h22c30 0 50 22 50 50s-20 50-50 50h-30" fill="none" stroke="#f6eadc" stroke-width="26"/>
+    <ellipse cx="256" cy="208" rx="104" ry="16" fill="#c98a52"/>
+    <path d="M120 430h272" stroke="#f6eadc" stroke-width="22" stroke-linecap="round" opacity="0.9"/>
+  </g>
+</svg>
