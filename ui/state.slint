@@ -1,0 +1,86 @@
+import { CoffeeRow, BrewRow, TipRow, CoffeeView, CoffeeForm, BrewForm, LikedRow, WorkedRow } from "types.slint";
+
+// All screen state and actions. Rust fills the lists and handles the callbacks.
+export global AppState {
+    // ---- navigation ----
+    in-out property <int> tab: 0;          // 0 Coffees, 1 Brew, 2 Insights, 3 Settings
+    in-out property <string> page: "";     // "", "coffee", "coffee-edit", "brew-edit"
+    callback select-tab(int);
+    callback back();
+
+    // ---- coffees list ----
+    in-out property <int> group-by: 0;     // 0 Coffee, 1 Roaster, 2 Variety, 3 Country, 4 Process
+    in-out property <int> sort-by: 0;      // 0 Recent, 1 Best
+    in-out property <string> query;
+    in property <[CoffeeRow]> coffee-rows;
+    in property <int> coffee-total;
+    callback refresh-list();
+    callback open-coffee(string);
+
+    // ---- coffee page ----
+    in property <CoffeeView> coffee;
+    in property <[BrewRow]> coffee-brews;
+    in property <[TipRow]> coffee-tips;
+
+    // ---- coffee form ----
+    in-out property <CoffeeForm> coffee-form;
+    in-out property <string> coffee-form-error;
+    callback new-coffee();
+    callback edit-coffee(string);
+    callback save-coffee();
+    callback fill-today();
+
+    // ---- brew form ----
+    in-out property <BrewForm> brew;
+    in-out property <string> brew-error;
+    in property <[TipRow]> brew-tips;
+    in property <[CoffeeRow]> coffee-choices;
+    in-out property <string> choice-query;
+    callback refresh-choices();
+    callback choose-coffee(string);
+    callback start-brew(/* coffee id */ string, /* 0 last, 1 best */ int);
+    callback edit-brew(string);
+    callback save-brew();
+    callback refresh-brew-tips();
+
+    // ---- insights ----
+    in property <[LikedRow]> liked-rows;
+    in property <[WorkedRow]> worked-rows;
+    in property <[string]> methods-used;
+    in-out property <string> method-filter: "All";
+    callback refresh-insights();
+
+    // ---- settings / sync / export ----
+    in-out property <bool> host-enabled;
+    in property <string> host-info;
+    in property <string> pairing-code;
+    in-out property <string> remote-addr;
+    in-out property <string> remote-code;
+    in property <string> sync-status;
+    in property <bool> syncing;
+    in property <string> export-dir;
+    in property <string> export-status;
+    in property <[string]> import-files;
+    in-out property <string> import-path;
+    in property <string> import-status;
+    in-out property <float> liked-threshold: 8;
+    in-out property <bool> coarser-is-higher: true;
+    in property <string> data-location;
+    in property <string> version;
+    callback set-host(bool);
+    callback new-code();
+    callback test-remote();
+    callback sync-now();
+    callback export-all();
+    callback import-file(string);
+    callback refresh-imports();
+    callback save-prefs();
+
+    // ---- feedback ----
+    in-out property <string> toast;
+    // Confirmation dialog: text shown, and what to delete if confirmed.
+    in-out property <string> confirm-text;
+    in-out property <string> confirm-kind;   // "coffee" or "brew"
+    in-out property <string> confirm-id;
+    callback confirmed(/* kind */ string, /* id */ string);
+}

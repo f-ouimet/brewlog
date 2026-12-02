@@ -1,0 +1,122 @@
+import { AppState } from "state.slint";
+import { CoffeeRow } from "types.slint";
+import { Theme } from "theme.slint";
+import { Page, Field, ChipRow, Card, ScoreBadge, Muted, Body, Btn, SectionTitle } from "widgets.slint";
+
+component CoffeeCard inherits Rectangle {
+    in property <CoffeeRow> data;
+    background: ta.pressed ? Theme.surface2 : Theme.surface;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+    accessible-role: button;
+    accessible-label: data.title;
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.data.title;
+                color: Theme.text;
+                font-size: 16px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            if root.data.subtitle != "": Text {
+                text: root.data.subtitle;
+                color: Theme.muted;
+                font-size: 13px;
+                overflow: elide;
+            }
+            Muted { text: root.data.detail; }
+        }
+        ScoreBadge {
+            text: root.data.avg;
+            value: root.data.avg-value;
+            caption: root.data.avg == "" ? "" : "avg";
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { AppState.open-coffee(root.data.coffee-id); }
+    }
+}
+
+export component CoffeesPage inherits Page {
+    HorizontalLayout {
+        spacing: 10px;
+        Field {
+            placeholder: "Search roaster, variety, country, notes";
+            text <=> AppState.query;
+            edited => { AppState.refresh-list(); }
+        }
+        Btn {
+            text: "Coffee";
+            kind: 1;
+            has-icon: true;
+            icon: @image-url("icons/plus.svg");
+            clicked => { AppState.new-coffee(); }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        Muted { text: "Group by"; }
+        ChipRow {
+            items: ["Coffee", "Roaster", "Variety", "Country", "Process"];
+            selected: self.items[AppState.group-by];
+            picked(s) => {
+                AppState.group-by = s == "Coffee" ? 0 : s == "Roaster" ? 1 : s == "Variety" ? 2 : s == "Country" ? 3 : 4;
+                AppState.refresh-list();
+            }
+        }
+        Muted { text: "Sort by"; }
+        ChipRow {
+            items: ["Recent", "Best score"];
+            selected: self.items[AppState.sort-by];
+            picked(s) => {
+                AppState.sort-by = s == "Recent" ? 0 : 1;
+                AppState.refresh-list();
+            }
+        }
+    }
+
+    if AppState.coffee-total == 0: Card {
+        SectionTitle { text: "No coffees yet"; }
+        Body { text: "Log your first cup: pick or add a coffee, write down the recipe, and score it. Brewlog will start suggesting what to change next time."; }
+        Btn {
+            text: "Log a brew";
+            has-icon: true;
+            icon: @image-url("icons/cup.svg");
+            clicked => { AppState.select-tab(1); }
+        }
+    }
+    if AppState.coffee-total > 0 && AppState.coffee-rows.length == 0: Muted {
+        text: "Nothing matches \"" + AppState.query + "\".";
+        font-size: 14px;
+    }
+
+    for row in AppState.coffee-rows: VerticalLayout {
+        if row.is-header: HorizontalLayout {
+            padding-top: 10px;
+            spacing: 8px;
+            Text {
+                text: row.label;
+                color: Theme.text;
+                font-size: 17px;
+                font-weight: 800;
+                overflow: elide;
+            }
+            Text {
+                text: row.detail;
+                color: Theme.muted;
+                font-size: 13px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        if !row.is-header: CoffeeCard { data: row; }
+    }
+}
