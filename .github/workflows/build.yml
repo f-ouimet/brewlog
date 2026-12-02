@@ -55,7 +55,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
+          targets: aarch64-linux-android
 
       - uses: actions/setup-java@v4
         with:
@@ -92,7 +92,10 @@ jobs:
 
       - name: Build APK
         run: |
-          export ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
+          # Use one NDK for everything (the runner's default), so no build step mixes versions.
+          NDK="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"
+          export ANDROID_NDK_ROOT="$NDK" ANDROID_NDK_HOME="$NDK" ANDROID_NDK="$NDK"
+          echo "Using NDK at $NDK"
           cargo apk2 build --release --lib
           APK=$(find target -name "*.apk" -path "*release*" | head -1)
           echo "Built $APK"

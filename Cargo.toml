@@ -29,7 +29,9 @@ slint = { version = "1.19", default-features = false, features = ["std", "compat
 [package.metadata.android]
 package = "dev.brewlog.app"
 apk_name = "brewlog"
-build_targets = ["aarch64-linux-android", "armv7-linux-androideabi"]
+# 64-bit ARM only: Slint draws with Skia on Android, and Skia ships prebuilt
+# binaries for aarch64 but not for 32-bit armv7 (building it from source fails).
+build_targets = ["aarch64-linux-android"]
 resources = "android/res"
 strip = "strip"
 

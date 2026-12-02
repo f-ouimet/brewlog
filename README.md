@@ -70,7 +70,8 @@ with `SLINT_BACKEND=winit-software brewlog`.
 2. Open the **Actions** tab. The **Build** workflow runs on every push. When it
    finishes, open the run and download **brewlog-android** (the APK) from
    *Artifacts*. The **brewlog-linux-x86_64** file is there too.
-3. Copy the APK to your phone and open it. Android asks you to allow installing
+3. Copy the APK to your phone and open it. It's built for 64-bit ARM phones,
+   which covers practically every Android phone from the last several years. Android asks you to allow installing
    apps from that source the first time.
 
 To publish a proper release with both files attached, push a tag:
@@ -98,7 +99,7 @@ Keep `brewlog-release.keystore` safe and **don't commit it** (it's in `.gitignor
 Needs the Android SDK and NDK (easiest via Android Studio's SDK Manager) and Java 17.
 
 ```sh
-rustup target add aarch64-linux-android armv7-linux-androideabi
+rustup target add aarch64-linux-android
 cargo install cargo-apk2
 export ANDROID_HOME=~/Android/Sdk
 export ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/<version>
