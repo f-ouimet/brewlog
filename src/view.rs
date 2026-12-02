@@ -1,12 +1,12 @@
 //! Converts core data into the structs the Slint UI shows, and parses the
 //! forms back. No window needed, so all of this is unit-tested.
 
-use crate::app::{BrewForm, BrewRow, CoffeeForm, CoffeeRow, CoffeeView, LikedRow, TipRow, WorkedRow};
-use crate::model::{Brew, Coffee, Journal, fmt_num, fmt_time, group_key, parse_num, parse_time};
+use crate::app::{BrewForm, BrewRow, CoffeeForm, CoffeeRow, CoffeeView, LikedRow, StepRow, TipRow, WorkedRow};
+use crate::model::{Brew, BrewStep, Coffee, Journal, fmt_num, fmt_steps, fmt_time, group_key, parse_num, parse_time};
 use crate::stats::{CoffeeSummary, Group, fmt_range, recipe_line, what_worked};
 use crate::tips::{Tip, best_brew, days_off_roast};
 use chrono::{Local, NaiveDateTime, TimeZone};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{Model, ModelRc, SharedString, VecModel};
 
 pub const DAY: i64 = 86_400_000;
 const WHEN_FMT: &str = "%Y-%m-%d %H:%M";
@@ -105,7 +105,8 @@ pub fn coffee_view(j: &Journal, id: &str, now: i64) -> CoffeeView {
         }
     }
     let roast_date = match (&c.roast_date, days_off_roast(c.roast_date.as_deref(), now)) {
-        (Some(d), Some(n)) if n >= 0 => format!("Roasted {d} · {n} {} ago", if n == 1 { "day" } else { "days" }),
+        (Some(d), Some(0)) => format!("Roasted today ({d})"),
+        (Some(d), Some(n)) if n > 0 => format!("Roasted {d} · {n} {} ago", if n == 1 { "day" } else { "days" }),
         (Some(d), _) => format!("Roasted {d}"),
         _ => String::new(),
     };
@@ -156,6 +157,7 @@ pub fn brew_rows(j: &Journal, coffee_id: &str, now: i64) -> Vec<BrewRow> {
             score: score_text(b.score),
             score_value: b.score.unwrap_or_default() as f32,
             summary: s(join_nonempty(&[&b.method, &recipe_line(b)], " · ")),
+            steps: s(if b.steps.is_empty() { String::new() } else { format!("Pours: {}", fmt_steps(&b.steps)) }),
             taste: s(taste_line(b)),
             notes: s(b.my_notes.trim()),
         })
@@ -174,6 +176,26 @@ fn fill_recipe(f: &mut BrewForm, b: &Brew) {
     f.water_temp = s(fmt_num(b.water_temp_c));
     f.water_ml = s(fmt_num(b.water_ml));
     f.time = s(fmt_time(b.brew_time_s));
+    f.steps = step_rows(&b.steps);
+}
+
+/// Editable rows for a brew's pour steps (always a `VecModel`, so rows can be added).
+pub fn step_rows(steps: &[BrewStep]) -> ModelRc<StepRow> {
+    let rows: Vec<StepRow> =
+        steps.iter().map(|st| StepRow { water: s(fmt_num(st.water_ml)), at: s(fmt_time(st.at_s)) }).collect();
+    ModelRc::new(VecModel::from(rows))
+}
+
+/// "Steps add up to 150 of 250 ml", or "" when no pour amounts are entered.
+pub fn steps_total(steps: &ModelRc<StepRow>, water: &str) -> String {
+    let total: f64 = steps.iter().filter_map(|r| parse_num(&r.water).ok().flatten()).sum();
+    if total == 0.0 {
+        return String::new();
+    }
+    match parse_num(water).ok().flatten() {
+        Some(w) => format!("Steps add up to {} of {} ml", fmt_num(Some(total)), fmt_num(Some(w))),
+        None => format!("Steps add up to {} ml", fmt_num(Some(total))),
+    }
 }
 
 /// A new brew of `coffee_id`, prefilled from its last (mode 0) or best (mode 1)
@@ -192,6 +214,7 @@ pub fn new_brew_form(j: &Journal, coffee_id: &str, mode: i32, now: i64) -> BrewF
         brewed_at: s(local(now).format(WHEN_FMT).to_string()),
         advertised_notes: s(c.advertised_notes.as_str()),
         score: 5.0,
+        steps: step_rows(&[]),
         ..BrewForm::default()
     };
     if let Some(t) = template {
@@ -257,6 +280,16 @@ pub fn brew_from_form(f: &BrewForm, existing: Option<&Brew>) -> Result<Brew, Str
     b.water_temp_c = field_num("Water temperature", &f.water_temp)?;
     b.water_ml = field_num("Water", &f.water_ml)?;
     b.brew_time_s = parse_time(&f.time).map_err(|e| format!("Brew time: {e}"))?;
+    b.steps = Vec::new();
+    for (i, row) in f.steps.iter().enumerate() {
+        let step = BrewStep {
+            water_ml: field_num(&format!("Step {}: water", i + 1), &row.water)?,
+            at_s: parse_time(&row.at).map_err(|e| format!("Step {}: {e}", i + 1))?,
+        };
+        if step != BrewStep::default() {
+            b.steps.push(step);
+        }
+    }
     b.my_notes = f.my_notes.trim().to_string();
     b.acid_bitter = f.acid_bitter.round().clamp(-5.0, 5.0) as i8;
     b.strength = f.strength.round().clamp(-5.0, 5.0) as i8;
@@ -307,7 +340,8 @@ const PROCESSES: &[&str] = &["Washed", "Natural", "Honey", "Anaerobic", "Wet-hul
 const METHODS: &[&str] = &["V60", "Kalita Wave", "Chemex", "AeroPress", "French press", "Espresso", "Moka pot", "Cold brew", "Clever dripper", "Origami"];
 
 /// Values typed before for a field (most used first), plus common defaults
-/// for method and process. Filtered by what's typed; exact matches dropped.
+/// for method and process. Filtered by what's typed; when the text already
+/// matches a value exactly, the other values are offered instead.
 pub fn suggestions(j: &Journal, kind: &str, typed: &str) -> Vec<String> {
     let values: Vec<String> = match kind {
         "roaster" => j.live_coffees().map(|c| c.roaster.clone()).collect(),
@@ -340,9 +374,10 @@ pub fn suggestions(j: &Journal, kind: &str, typed: &str) -> Vec<String> {
         }
     }
     let t = group_key(typed);
+    let exact = counts.iter().any(|(k, _, _)| *k == t);
     counts
         .into_iter()
-        .filter(|(k, _, _)| *k != t && (t.is_empty() || k.contains(&t)))
+        .filter(|(k, _, _)| *k != t && (t.is_empty() || exact || k.contains(&t)))
         .map(|(_, d, _)| d)
         .take(10)
         .collect()
@@ -396,7 +431,8 @@ pub fn worked_rows(j: &Journal, threshold: f64, method_filter: &str) -> Vec<Work
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Brew, Coffee, Journal};
+    use crate::model::{Brew, BrewStep, Coffee, Journal};
+    use crate::app::StepRow;
 
     const NOW: i64 = 1_764_680_400_000; // 2025-12-02 13:00 UTC
 
@@ -484,6 +520,48 @@ mod tests {
         assert!(brew_from_form(&f, None).unwrap_err().starts_with("When"));
     }
 
+    fn steps_model(rows: &[(&str, &str)]) -> slint::ModelRc<StepRow> {
+        slint::ModelRc::new(slint::VecModel::from(rows.iter().map(|(w, a)| StepRow { water: (*w).into(), at: (*a).into() }).collect::<Vec<_>>()))
+    }
+
+    #[test]
+    fn brew_from_form_parses_steps_and_skips_blank_rows() {
+        let (j, c) = journal();
+        let mut f = new_brew_form(&j, &c, 0, NOW);
+        f.steps = steps_model(&[("50", "0:00"), ("", ""), ("100", "0:45")]);
+        let b = brew_from_form(&f, None).unwrap();
+        assert_eq!(b.steps, vec![BrewStep { water_ml: Some(50.0), at_s: Some(0) }, BrewStep { water_ml: Some(100.0), at_s: Some(45) }]);
+    }
+
+    #[test]
+    fn brew_from_form_names_the_bad_step() {
+        let (j, c) = journal();
+        let mut f = new_brew_form(&j, &c, 0, NOW);
+        f.steps = steps_model(&[("50", "0:00"), ("lots", "0:45")]);
+        assert!(brew_from_form(&f, None).unwrap_err().starts_with("Step 2"));
+        f.steps = steps_model(&[("50", "1:99")]);
+        assert!(brew_from_form(&f, None).unwrap_err().starts_with("Step 1"));
+    }
+
+    #[test]
+    fn new_brew_copies_steps_from_template() {
+        let (mut j, c) = journal();
+        let last = j.brews_of(&c)[0].clone();
+        j.upsert_brew(Brew { steps: vec![BrewStep { water_ml: Some(60.0), at_s: Some(0) }], ..last });
+        let f = new_brew_form(&j, &c, 0, NOW);
+        use slint::Model;
+        assert_eq!(f.steps.row_count(), 1);
+        assert_eq!(f.steps.row_data(0).unwrap().water, "60");
+        assert_eq!(f.steps.row_data(0).unwrap().at, "0:00");
+    }
+
+    #[test]
+    fn steps_total_text() {
+        assert_eq!(steps_total(&steps_model(&[("50", ""), ("100,5", "")]), "250"), "Steps add up to 150.5 of 250 ml");
+        assert_eq!(steps_total(&steps_model(&[("50", "")]), ""), "Steps add up to 50 ml");
+        assert_eq!(steps_total(&steps_model(&[]), "250"), "");
+    }
+
     #[test]
     fn brew_from_form_requires_coffee() {
         let f = BrewForm::default();
@@ -531,9 +609,20 @@ mod tests {
         j.upsert_coffee(Coffee { roaster: "Sey".into(), ..Coffee::default() });
         assert_eq!(suggestions(&j, "roaster", ""), vec!["Onyx", "Sey"]);
         assert_eq!(suggestions(&j, "roaster", "se"), vec!["Sey"]);
-        assert!(suggestions(&j, "roaster", "onyx").is_empty());
+        // An exact match shows the alternatives, so a prefilled field can still be switched with one tap.
+        assert_eq!(suggestions(&j, "roaster", "onyx"), vec!["Sey"]);
+        assert!(suggestions(&j, "roaster", "zzz").is_empty());
         assert!(suggestions(&j, "process", "").contains(&"Washed".to_string()));
         assert!(suggestions(&j, "method", "aero").contains(&"AeroPress".to_string()));
+    }
+
+    #[test]
+    fn coffee_view_says_roasted_today() {
+        let mut j = Journal::default();
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let c = j.upsert_coffee(Coffee { roast_date: Some(today.clone()), ..Coffee::default() });
+        let v = coffee_view(&j, &c, crate::model::now_ms());
+        assert_eq!(v.roast_date, format!("Roasted today ({today})"));
     }
 
     #[test]

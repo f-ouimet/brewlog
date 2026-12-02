@@ -12,7 +12,7 @@ use crate::store::{Settings, load_journal, load_settings, new_pairing_code, save
 use crate::sync::{SyncServer, lan_addresses, normalize_addr, ping, sync_with};
 use crate::tips::next_brew_tips;
 use crate::view;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -107,6 +107,13 @@ fn save_prefs(ctx: &Ctx) {
     let _ = save_settings(&ctx.paths.settings_file(), &ctx.settings.borrow());
 }
 
+/// Sets the brew form and the pour-steps total shown under it.
+fn set_brew_form(ui: &AppWindow, form: BrewForm) {
+    let st = ui.global::<AppState>();
+    st.set_steps_total(view::steps_total(&form.steps, &form.water_ml).into());
+    st.set_brew(form);
+}
+
 fn toast(ui: &AppWindow, msg: &str) {
     ui.global::<AppState>().set_toast(msg.into());
 }
@@ -127,7 +134,7 @@ fn go_back(ctx: &Ctx, ui: &AppWindow) {
     if left.as_deref() == Some("brew-edit")
         && let Some(d) = ctx.draft.borrow_mut().take()
     {
-        st.set_brew(d);
+        set_brew_form(ui, d);
         st.set_brew_error("".into());
     }
     if left.as_deref() == Some("coffee-edit") {
@@ -143,7 +150,7 @@ fn select_tab(ctx: &Ctx, ui: &AppWindow, tab: i32) {
     if st.get_page() == "brew-edit"
         && let Some(d) = ctx.draft.borrow_mut().take()
     {
-        st.set_brew(d);
+        set_brew_form(ui, d);
     }
     ctx.nav.borrow_mut().clear();
     *ctx.coffee_for_brew.borrow_mut() = false;
@@ -444,7 +451,7 @@ fn wire(ui: &AppWindow) {
                     ctx.nav.borrow_mut().pop();
                     if for_brew {
                         let form = view::new_brew_form(&lock(&ctx.journal), &id, 0, now_ms());
-                        st.set_brew(form);
+                        set_brew_form(ui, form);
                         st.set_page("".into());
                         ctx.nav.borrow_mut().clear();
                     } else if form.id.is_empty() {
@@ -461,7 +468,7 @@ fn wire(ui: &AppWindow) {
                             b.coffee_title = c.title().into();
                             b.advertised_notes = c.advertised_notes.as_str().into();
                         }
-                        st.set_brew(b);
+                        set_brew_form(ui, b);
                     }
                     refresh_all(ctx, ui);
                     toast(ui, "Coffee saved");
@@ -475,7 +482,7 @@ fn wire(ui: &AppWindow) {
         with_ctx(|ctx, ui| {
             let st = ui.global::<AppState>();
             let form = view::new_brew_form(&lock(&ctx.journal), &id, 0, now_ms());
-            st.set_brew(form);
+            set_brew_form(ui, form);
             st.set_brew_error("".into());
             st.set_choice_query("".into());
             refresh_brew_tips(ctx, ui);
@@ -494,7 +501,7 @@ fn wire(ui: &AppWindow) {
                 form.score = current.score;
                 form.scored = current.scored;
             }
-            st.set_brew(form);
+            set_brew_form(ui, form);
             st.set_brew_error("".into());
             if st.get_page() == "brew-edit" {
                 ctx.draft.borrow_mut().take();
@@ -509,7 +516,7 @@ fn wire(ui: &AppWindow) {
             if st.get_page() != "brew-edit" {
                 *ctx.draft.borrow_mut() = Some(st.get_brew());
             }
-            st.set_brew(form);
+            set_brew_form(ui, form);
             st.set_brew_error("".into());
             set_page(ctx, ui, "brew-edit");
             refresh_brew_tips(ctx, ui);
@@ -544,7 +551,7 @@ fn wire(ui: &AppWindow) {
                     if editing {
                         go_back(ctx, ui);
                     } else {
-                        st.set_brew(BrewForm::default());
+                        set_brew_form(ui, BrewForm::default());
                         ctx.nav.borrow_mut().clear();
                         st.set_tab(0);
                         show_coffee(ctx, ui, &coffee_id);
@@ -554,6 +561,37 @@ fn wire(ui: &AppWindow) {
                     toast(ui, if editing { "Brew updated" } else { "Brew saved. Tips for next time are below." });
                 }
             }
+        })
+    });
+
+    // ---- pour steps
+    st.on_add_step(|| {
+        with_ctx(|_, ui| {
+            let mut b = ui.global::<AppState>().get_brew();
+            match b.steps.as_any().downcast_ref::<VecModel<StepRow>>() {
+                Some(rows) => rows.push(StepRow::default()),
+                None => {
+                    b.steps = model(vec![StepRow::default()]);
+                    set_brew_form(ui, b);
+                }
+            }
+        })
+    });
+    st.on_remove_step(|i| {
+        with_ctx(|_, ui| {
+            let b = ui.global::<AppState>().get_brew();
+            if let Some(rows) = b.steps.as_any().downcast_ref::<VecModel<StepRow>>()
+                && (i as usize) < rows.row_count()
+            {
+                rows.remove(i as usize);
+            }
+            set_brew_form(ui, b);
+        })
+    });
+    st.on_steps_changed(|| {
+        with_ctx(|_, ui| {
+            let b = ui.global::<AppState>().get_brew();
+            ui.global::<AppState>().set_steps_total(view::steps_total(&b.steps, &b.water_ml).into());
         })
     });
 
@@ -572,7 +610,7 @@ fn wire(ui: &AppWindow) {
             save(ctx, ui);
             if kind == "coffee" {
                 if st.get_brew().coffee_id == id {
-                    st.set_brew(BrewForm::default());
+                    set_brew_form(ui, BrewForm::default());
                 }
                 ctx.draft.borrow_mut().take();
                 ctx.nav.borrow_mut().clear();

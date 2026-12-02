@@ -27,7 +27,7 @@ pub fn brews_csv(j: &Journal) -> String {
     let header = [
         "brewed_at", "coffee", "roaster", "variety", "producer", "country", "process", "roast_level",
         "roast_date", "days_off_roast", "method", "grinder", "grind_clicks", "coffee_g", "water_temp_c",
-        "water_ml", "ratio", "brew_time", "acid_bitter", "strength", "score", "advertised_notes",
+        "water_ml", "ratio", "brew_time", "steps", "acid_bitter", "strength", "score", "advertised_notes",
         "my_notes", "coffee_id", "brew_id",
     ];
     let mut brews: Vec<_> = j.live_brews().collect();
@@ -55,6 +55,7 @@ pub fn brews_csv(j: &Journal) -> String {
                 fmt_num(b.water_ml),
                 fmt_ratio(b.ratio()),
                 fmt_time(b.brew_time_s),
+                crate::model::fmt_steps(&b.steps),
                 b.acid_bitter.to_string(),
                 b.strength.to_string(),
                 fmt_num(b.score),
@@ -178,7 +179,7 @@ mod tests {
     #[test]
     fn brews_csv_header_and_rows() {
         let (h, rows) = read(&brews_csv(&sample()));
-        assert_eq!(h.join(","), "brewed_at,coffee,roaster,variety,producer,country,process,roast_level,roast_date,days_off_roast,method,grinder,grind_clicks,coffee_g,water_temp_c,water_ml,ratio,brew_time,acid_bitter,strength,score,advertised_notes,my_notes,coffee_id,brew_id");
+        assert_eq!(h.join(","), "brewed_at,coffee,roaster,variety,producer,country,process,roast_level,roast_date,days_off_roast,method,grinder,grind_clicks,coffee_g,water_temp_c,water_ml,ratio,brew_time,steps,acid_bitter,strength,score,advertised_notes,my_notes,coffee_id,brew_id");
         assert_eq!(rows.len(), 1);
         let col = |name: &str| rows[0][h.iter().position(|x| x == name).unwrap()].clone();
         assert_eq!(col("ratio"), "1:16.7");
@@ -192,6 +193,18 @@ mod tests {
         let i = h.iter().position(|x| x == "my_notes").unwrap();
         assert_eq!(rows[0][i], "he said \"wow\", then\nleft");
         assert_eq!(rows[0].len(), h.len());
+    }
+
+    #[test]
+    fn brews_csv_includes_steps() {
+        let mut j = sample();
+        let mut b = j.live_brews().next().unwrap().clone();
+        b.steps = vec![crate::model::BrewStep { water_ml: Some(50.0), at_s: Some(0) }, crate::model::BrewStep { water_ml: Some(200.0), at_s: Some(40) }];
+        j.upsert_brew(b);
+        let (h, rows) = read(&brews_csv(&j));
+        let i = h.iter().position(|x| x == "steps").expect("steps column");
+        assert_eq!(h[i - 1], "brew_time");
+        assert_eq!(rows[0][i], "50 ml at 0:00 · 200 ml at 0:40");
     }
 
     #[test]

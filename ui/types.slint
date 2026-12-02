@@ -9,12 +9,18 @@ export struct CoffeeRow {
     detail: string,
 }
 
+export struct StepRow {
+    water: string,
+    at: string,
+}
+
 export struct BrewRow {
     brew-id: string,
     date: string,
     score: string,
     score-value: float,
     summary: string,
+    steps: string,
     taste: string,
     notes: string,
 }
@@ -67,6 +73,7 @@ export struct BrewForm {
     water-temp: string,
     water-ml: string,
     time: string,
+    steps: [StepRow],
     advertised-notes: string,
     my-notes: string,
     acid-bitter: float,

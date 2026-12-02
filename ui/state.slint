@@ -42,6 +42,10 @@ export global AppState {
     callback edit-brew(string);
     callback save-brew();
     callback refresh-brew-tips();
+    in property <string> steps-total;
+    callback add-step();
+    callback remove-step(int);
+    callback steps-changed();
 
     // ---- insights ----
     in property <[LikedRow]> liked-rows;

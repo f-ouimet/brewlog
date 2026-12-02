@@ -57,6 +57,7 @@ export component BrewCard inherits Rectangle {
                 font-weight: 700;
             }
             if root.data.summary != "": Muted { text: root.data.summary; }
+            if root.data.steps != "": Muted { text: root.data.steps; }
             if root.data.taste != "": Muted { text: root.data.taste; }
             if root.data.notes != "": Text {
                 text: root.data.notes;
@@ -140,14 +141,16 @@ export component CoffeePage inherits Page {
                 border-radius: 5px;
                 background: @linear-gradient(90deg, #e2c29f 0%, #a8703f 45%, #5a341b 75%, #24140b 100%);
                 Rectangle {
-                    width: 14px;
+                    width: 18px;
                     height: 18px;
                     y: -4px;
                     x: (bar.width - self.width) * (AppState.coffee.roast-level - 1) / 9;
-                    border-radius: 7px;
+                    border-radius: 9px;
                     background: Theme.surface;
-                    border-width: 3px;
-                    border-color: Theme.text;
+                    border-width: 4px;
+                    border-color: Theme.accent;
+                    drop-shadow-blur: 2px;
+                    drop-shadow-color: #00000040;
                 }
             }
             if AppState.coffee.roast-date != "": Muted { text: AppState.coffee.roast-date; }

@@ -200,6 +200,10 @@ export component Field inherits VerticalLayout {
             spacing: 6px;
             Rectangle {
                 input := TextInput {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
                     text <=> root.text;
                     color: Theme.text;
                     font-size: Theme.font-body;
@@ -212,10 +216,15 @@ export component Field inherits VerticalLayout {
                     accepted => { root.accepted(); }
                 }
                 if root.text == "": Text {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
                     text: root.placeholder;
                     color: Theme.muted;
                     font-size: Theme.font-body;
                     vertical-alignment: center;
+                    overflow: elide;
                 }
             }
             if root.suffix != "": Text {
@@ -337,7 +346,7 @@ export component ValueSlider inherits VerticalLayout {
     HorizontalLayout {
         spacing: 4px;
         IconBtn {
-            icon: @image-url("icons/back.svg");
+            icon: @image-url("icons/minus.svg");
             label: "Decrease " + root.label;
             tint: Theme.muted;
             width: 36px;

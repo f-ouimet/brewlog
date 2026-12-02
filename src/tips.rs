@@ -9,6 +9,15 @@ pub struct Tip {
     pub detail: String,
 }
 
+/// Recipe line plus the pour steps on a second line, when there are any.
+fn recipe_with_steps(b: &Brew) -> String {
+    if b.steps.is_empty() {
+        recipe_line(b)
+    } else {
+        format!("{}\nPours: {}", recipe_line(b), crate::model::fmt_steps(&b.steps))
+    }
+}
+
 fn tip(title: impl Into<String>, detail: impl Into<String>) -> Tip {
     Tip { title: title.into(), detail: detail.into() }
 }
@@ -52,7 +61,7 @@ pub fn next_brew_tips(
             let balanced = b.acid_bitter.abs() <= 1 && b.strength.abs() <= 1;
             match b.score {
                 Some(s) if balanced && s >= threshold => {
-                    tips.push(tip("Nailed it: repeat this recipe", recipe_line(b)));
+                    tips.push(tip("Nailed it: repeat this recipe", recipe_with_steps(b)));
                 }
                 Some(_) if balanced => tips.push(tip(
                     "Balanced but not loved",
@@ -70,7 +79,7 @@ pub fn next_brew_tips(
             .unwrap_or_default();
         tips.push(tip(
             format!("Best so far: {}/10{when}", fmt_num(best.score)),
-            recipe_line(best),
+            recipe_with_steps(best),
         ));
     }
 
@@ -106,9 +115,13 @@ pub fn next_brew_tips(
     if let Some(days) = days_off_roast(coffee.roast_date.as_deref(), today_ms)
         && (0..=4).contains(&days)
     {
-        let d = if days == 1 { "1 day".to_string() } else { format!("{days} days") };
+        let d = match days {
+            0 => "roasted today".to_string(),
+            1 => "1 day off roast".to_string(),
+            _ => format!("{days} days off roast"),
+        };
         tips.push(tip(
-            format!("Very fresh ({d} off roast)"),
+            format!("Very fresh ({d})"),
             "Fresh coffee is still releasing gas, which can make it taste sharp and brew unevenly. \
              It usually settles after about a week.",
         ));
@@ -311,6 +324,18 @@ mod tests {
     }
 
     #[test]
+    fn best_so_far_includes_pour_steps() {
+        let (mut j, c) = setup(0, 0, Some(9.0), Some(24.0), None);
+        let mut b = j.brews_of(&c)[0].clone();
+        b.steps = vec![crate::model::BrewStep { water_ml: Some(50.0), at_s: Some(0) }];
+        j.upsert_brew(b);
+        let t = next_brew_tips(&j, &c, "V60", 8.0, true, now_ms());
+        let best = t.iter().find(|t| t.title.starts_with("Best so far")).unwrap();
+        assert!(best.detail.contains("Pours: 50 ml at 0:00"), "{}", best.detail);
+        assert!(t[0].detail.contains("Pours: 50 ml at 0:00"), "{}", t[0].detail);
+    }
+
+    #[test]
     fn what_worked_for_variety_from_other_coffees() {
         let (mut j, c) = setup(0, 0, None, None, None);
         let other = j.upsert_coffee(Coffee { variety: "gesha".into(), ..Coffee::default() });
@@ -329,6 +354,16 @@ mod tests {
         let c = j.upsert_coffee(Coffee { roast_date: Some(two_days_ago), ..Coffee::default() });
         let t = next_brew_tips(&j, &c, "V60", 8.0, true, now);
         assert!(t.iter().any(|t| t.title == "Very fresh (2 days off roast)"), "{t:?}");
+    }
+
+    #[test]
+    fn roasted_today_reads_naturally() {
+        let mut j = Journal::default();
+        let now = now_ms();
+        let today = chrono::DateTime::from_timestamp_millis(now).unwrap().with_timezone(&chrono::Local).format("%Y-%m-%d").to_string();
+        let c = j.upsert_coffee(Coffee { roast_date: Some(today), ..Coffee::default() });
+        let t = next_brew_tips(&j, &c, "V60", 8.0, true, now);
+        assert!(t.iter().any(|t| t.title == "Very fresh (roasted today)"), "{t:?}");
     }
 
     #[test]

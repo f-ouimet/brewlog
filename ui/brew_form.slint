@@ -1,2 +1,395 @@
-import { Page } from "widgets.slint";
-export component BrewFormPage inherits Page {}
+import { AppState } from "state.slint";
+import { CoffeeRow } from "types.slint";
+import { Theme, Fmt, Bridge } from "theme.slint";
+import { Page, Card, Field, Area, SuggestField, ValueSlider, Btn, IconBtn, Chip, Muted, Body, SectionTitle, Icon } from "widgets.slint";
+import { TipsCard } from "coffee_page.slint";
+
+component ChoiceRow inherits Rectangle {
+    in property <CoffeeRow> data;
+    height: 60px;
+    border-radius: 12px;
+    background: ta.pressed ? Theme.surface2 : Theme.bg;
+    accessible-role: button;
+    accessible-label: data.title;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.data.title;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            if root.data.subtitle != "": Text {
+                text: root.data.subtitle;
+                color: Theme.muted;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+        if root.data.avg != "": Text {
+            text: root.data.avg;
+            color: Theme.score-color(root.data.avg-value);
+            font-size: 16px;
+            font-weight: 800;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { AppState.choose-coffee(root.data.coffee-id); }
+    }
+}
+
+export component BrewFormPage inherits Rectangle {
+    in property <length> extra-bottom;
+    property <bool> timing;
+    property <int> elapsed;
+    property <bool> chosen: AppState.brew.coffee-id != "";
+    property <bool> is-new: AppState.brew.id == "";
+    property <string> ratio: Bridge.ratio-text(AppState.brew.coffee-g, AppState.brew.water-ml);
+
+    Timer {
+        interval: 1s;
+        running: root.timing;
+        triggered => {
+            root.elapsed += 1;
+            AppState.brew.time = Fmt.mmss(root.elapsed);
+        }
+    }
+
+    Page {
+        extra-bottom: root.extra-bottom;
+
+        // ---- which coffee
+        if !root.chosen: Card {
+            SectionTitle { text: "Which coffee?"; }
+            Field {
+                placeholder: "Search your coffees";
+                text <=> AppState.choice-query;
+                edited => { AppState.refresh-choices(); }
+            }
+            for c in AppState.coffee-choices: ChoiceRow { data: c; }
+            if AppState.coffee-choices.length == 0 && AppState.choice-query != "": Muted {
+                text: "No coffee matches. Add it as a new coffee.";
+            }
+            Btn {
+                text: "New coffee";
+                kind: 1;
+                has-icon: true;
+                icon: @image-url("icons/plus.svg");
+                clicked => { AppState.new-coffee(); }
+            }
+        }
+
+        if root.chosen: Card {
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Muted { text: root.is-new ? "Brewing" : "Coffee"; }
+                    Text {
+                        text: AppState.brew.coffee-title;
+                        color: Theme.text;
+                        font-size: 18px;
+                        font-weight: 800;
+                        wrap: word-wrap;
+                    }
+                    if AppState.brew.coffee-subtitle != "": Text {
+                        text: AppState.brew.coffee-subtitle;
+                        color: Theme.accent;
+                        font-size: 13px;
+                    }
+                }
+                if root.is-new: Btn {
+                    text: "Change";
+                    kind: 2;
+                    compact: true;
+                    clicked => {
+                        AppState.brew.coffee-id = "";
+                        AppState.choice-query = "";
+                        AppState.refresh-choices();
+                    }
+                }
+            }
+            if root.is-new && AppState.brew.has-history: HorizontalLayout {
+                spacing: 8px;
+                Muted {
+                    text: "Start from";
+                    vertical-alignment: center;
+                    horizontal-stretch: 0;
+                }
+                Chip {
+                    text: "Last brew";
+                    selected: AppState.brew.start-mode == 0;
+                    clicked => { AppState.start-brew(AppState.brew.coffee-id, 0); }
+                }
+                Chip {
+                    text: "Best brew";
+                    selected: AppState.brew.start-mode == 1;
+                    clicked => { AppState.start-brew(AppState.brew.coffee-id, 1); }
+                }
+                Rectangle { }
+            }
+        }
+
+        if root.chosen && root.is-new && AppState.brew-tips.length > 0: TipsCard {
+            heading: "Tips for this brew";
+            tips: AppState.brew-tips;
+        }
+
+        // ---- recipe
+        if root.chosen: Card {
+            SectionTitle { text: "Brew"; }
+            SuggestField {
+                label: "Method";
+                kind: "method";
+                placeholder: "V60, AeroPress, Espresso";
+                text <=> AppState.brew.method;
+                changed => { AppState.refresh-brew-tips(); }
+            }
+            SuggestField {
+                label: "Grinder";
+                kind: "grinder";
+                placeholder: "Comandante, Niche";
+                text <=> AppState.brew.grinder;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Field {
+                    label: "Grinder clicks";
+                    input-type: InputType.decimal;
+                    placeholder: "24";
+                    text <=> AppState.brew.clicks;
+                }
+                Field {
+                    label: "Coffee";
+                    suffix: "g";
+                    input-type: InputType.decimal;
+                    placeholder: "15";
+                    text <=> AppState.brew.coffee-g;
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Field {
+                    label: "Water temp";
+                    suffix: "°C";
+                    input-type: InputType.decimal;
+                    placeholder: "93";
+                    text <=> AppState.brew.water-temp;
+                }
+                Field {
+                    label: "Water";
+                    suffix: "mL";
+                    input-type: InputType.decimal;
+                    placeholder: "250";
+                    text <=> AppState.brew.water-ml;
+                    edited => { AppState.steps-changed(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Field {
+                    label: "Brew time";
+                    placeholder: "m:ss";
+                    text <=> AppState.brew.time;
+                }
+                VerticalLayout {
+                    alignment: end;
+                    horizontal-stretch: 0;
+                    Btn {
+                        text: root.timing ? "Stop " + Fmt.mmss(root.elapsed) : "Timer";
+                        kind: root.timing ? 0 : 1;
+                        has-icon: true;
+                        icon: @image-url("icons/timer.svg");
+                        clicked => {
+                            if (root.timing) {
+                                root.timing = false;
+                            } else {
+                                root.elapsed = 0;
+                                AppState.brew.time = "0:00";
+                                root.timing = true;
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                Muted {
+                    text: "Ratio";
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.ratio == "" ? "enter coffee and water" : root.ratio;
+                    color: root.ratio == "" ? Theme.muted : Theme.accent;
+                    font-size: root.ratio == "" ? 13px : 20px;
+                    font-weight: 800;
+                    horizontal-alignment: right;
+                }
+            }
+
+            // ---- pour steps
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                Text {
+                    text: "Pour steps";
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                if AppState.steps-total != "": Text {
+                    text: AppState.steps-total;
+                    color: Theme.muted;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            if AppState.brew.steps.length == 0: Muted {
+                text: "Optional: how much water you pour and when, e.g. 50 mL at 0:00 to bloom, then 100 mL at 0:45.";
+            }
+            for step[i] in AppState.brew.steps: HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: (i + 1) + ".";
+                    color: Theme.muted;
+                    font-size: 14px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    min-width: 20px;
+                    horizontal-stretch: 0;
+                }
+                Field {
+                    placeholder: i == 0 ? "50" : "100";
+                    suffix: "mL";
+                    input-type: InputType.decimal;
+                    text <=> step.water;
+                    edited => { AppState.steps-changed(); }
+                }
+                Field {
+                    placeholder: i == 0 ? "at 0:00" : "at m:ss";
+                    text <=> step.at;
+                }
+                IconBtn {
+                    icon: @image-url("icons/trash.svg");
+                    label: "Remove step " + (i + 1);
+                    tint: Theme.muted;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { AppState.remove-step(i); }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Btn {
+                    text: "Add step";
+                    kind: 1;
+                    compact: true;
+                    has-icon: true;
+                    icon: @image-url("icons/plus.svg");
+                    clicked => { AppState.add-step(); }
+                }
+            }
+        }
+
+        // ---- tasting
+        if root.chosen: Card {
+            SectionTitle { text: "Tasting"; }
+            Area {
+                label: "Advertised notes (from the bag)";
+                placeholder: "e.g. jasmine, peach, honey";
+                text <=> AppState.brew.advertised-notes;
+            }
+            Area {
+                label: "My notes";
+                placeholder: "What did you taste? Anything to try next time?";
+                text <=> AppState.brew.my-notes;
+            }
+            ValueSlider {
+                label: "Acidity / bitterness";
+                minimum: -5;
+                maximum: 5;
+                step: 1;
+                centered: true;
+                value <=> AppState.brew.acid-bitter;
+                value-text: Fmt.balance(self.value);
+                left-label: "Acidic, sour";
+                mid-label: "Balanced";
+                right-label: "Bitter";
+            }
+            ValueSlider {
+                label: "Strength";
+                minimum: -5;
+                maximum: 5;
+                step: 1;
+                centered: true;
+                value <=> AppState.brew.strength;
+                value-text: Fmt.strength(self.value);
+                left-label: "Weak, watery";
+                mid-label: "Just right";
+                right-label: "Strong";
+            }
+            ValueSlider {
+                label: "Score";
+                minimum: 0;
+                maximum: 10;
+                step: 0.5;
+                active: AppState.brew.scored;
+                value <=> AppState.brew.score;
+                value-text: AppState.brew.scored ? (round(self.value * 2) / 2) + " / 10" : "Not scored yet";
+                left-label: "0";
+                mid-label: "5";
+                right-label: "10";
+                changed => { AppState.brew.scored = true; }
+            }
+            Field {
+                label: "When";
+                placeholder: "YYYY-MM-DD HH:MM";
+                text <=> AppState.brew.brewed-at;
+            }
+        }
+
+        if root.chosen && AppState.brew-error != "": Text {
+            text: AppState.brew-error;
+            color: Theme.danger;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        if root.chosen: HorizontalLayout {
+            spacing: 8px;
+            Btn {
+                text: root.is-new ? "Save brew" : "Save changes";
+                has-icon: true;
+                icon: @image-url("icons/check.svg");
+                horizontal-stretch: 1;
+                clicked => {
+                    root.timing = false;
+                    AppState.save-brew();
+                }
+            }
+            if !root.is-new: Btn {
+                text: "Delete";
+                kind: 3;
+                has-icon: true;
+                icon: @image-url("icons/trash.svg");
+                clicked => {
+                    AppState.confirm-kind = "brew";
+                    AppState.confirm-id = AppState.brew.id;
+                    AppState.confirm-text = "Delete this brew? This can't be undone.";
+                }
+            }
+        }
+    }
+}

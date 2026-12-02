@@ -65,6 +65,29 @@ impl Coffee {
     }
 }
 
+/// One pour: how much water, starting when (seconds from the start).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BrewStep {
+    pub water_ml: Option<f64>,
+    pub at_s: Option<u32>,
+}
+
+/// "50 ml at 0:00 · 100 ml at 0:45".
+pub fn fmt_steps(steps: &[BrewStep]) -> String {
+    steps
+        .iter()
+        .map(|st| match (st.water_ml, st.at_s) {
+            (Some(_), Some(_)) => format!("{} ml at {}", fmt_num(st.water_ml), fmt_time(st.at_s)),
+            (Some(_), None) => format!("{} ml", fmt_num(st.water_ml)),
+            (None, Some(_)) => format!("at {}", fmt_time(st.at_s)),
+            (None, None) => String::new(),
+        })
+        .filter(|x| !x.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 /// One brew of a coffee, with its recipe and tasting.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -83,6 +106,8 @@ pub struct Brew {
     pub water_temp_c: Option<f64>,
     pub water_ml: Option<f64>,
     pub brew_time_s: Option<u32>,
+    /// Pour schedule, in order.
+    pub steps: Vec<BrewStep>,
     pub my_notes: String,
     /// -5 (acidic/sour) … 0 (balanced) … +5 (bitter).
     pub acid_bitter: i8,
@@ -394,6 +419,23 @@ mod tests {
         j.upsert_coffee(edited);
         assert_eq!(j.coffees.len(), 1);
         assert!(j.coffee(&id).unwrap().updated_at > before);
+    }
+
+    #[test]
+    fn fmt_steps_lists_pours() {
+        let steps = vec![
+            BrewStep { water_ml: Some(50.0), at_s: Some(0) },
+            BrewStep { water_ml: Some(100.0), at_s: Some(45) },
+            BrewStep { water_ml: None, at_s: Some(90) },
+        ];
+        assert_eq!(fmt_steps(&steps), "50 ml at 0:00 · 100 ml at 0:45 · at 1:30");
+        assert_eq!(fmt_steps(&[]), "");
+    }
+
+    #[test]
+    fn old_brews_without_steps_still_load() {
+        let b: Brew = serde_json::from_str(r#"{"id":"x","coffee_id":"c"}"#).unwrap();
+        assert!(b.steps.is_empty());
     }
 
     #[test]
