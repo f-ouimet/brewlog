@@ -83,7 +83,7 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$KS"
             echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           else
-            echo "::warning::No ANDROID_KEYSTORE_B64 secret. This APK is signed with a throwaway key, so a later build won't install over it. Run scripts/make-keystore.sh and add the secrets (see README)."
+            echo "::warning::No ANDROID_KEYSTORE_B64 secret. This APK is signed with a throwaway key, so a later build won't install over it. Run scripts/make-keystore.sh and add its two values as the ANDROID_KEYSTORE_B64 and ANDROID_KEYSTORE_PASSWORD repo secrets."
             keytool -genkeypair -keystore "$KS" -alias brewlog -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass android -keypass android -dname "CN=Brewlog"
             echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"

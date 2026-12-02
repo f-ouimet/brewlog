@@ -77,22 +77,9 @@ with `SLINT_BACKEND=winit-software brewlog`.
 To publish a proper release with both files attached, push a tag:
 `git tag v0.1.0 && git push --tags`.
 
-**Set up a signing key once (recommended).** Android only installs an update
-over the existing app when both are signed with the same key. Without your own
-key, every build is signed with a new throwaway key, so you'd have to
-uninstall first and would lose any phone data you hadn't synced yet.
-
-```sh
-scripts/make-keystore.sh
-```
-
-Then, in the GitHub repo, go to *Settings → Secrets and variables → Actions*
-and add:
-
-- `ANDROID_KEYSTORE_B64`: the contents of `brewlog-release.keystore.b64`
-- `ANDROID_KEYSTORE_PASSWORD`: the password the script printed
-
-Keep `brewlog-release.keystore` safe and **don't commit it** (it's in `.gitignore`).
+APKs are signed with the key stored in the repo secrets `ANDROID_KEYSTORE_B64`
+and `ANDROID_KEYSTORE_PASSWORD` (made with `scripts/make-keystore.sh`). Forks
+without those secrets get a throwaway key.
 
 ### Option B: build it on your computer
 
