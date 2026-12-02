@@ -96,10 +96,13 @@ jobs:
 
       - name: Build APK
         run: |
-          # Use one NDK for everything (the runner's default), so no build step mixes versions.
-          NDK="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"
+          # Use the newest NDK for everything. Skia's prebuilt Android binaries
+          # need a recent libc++ (the runner's default NDK r27 lacks symbols such
+          # as std::__hash_memory, so the app failed to load on the phone), and
+          # every step must use the same NDK.
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           export ANDROID_NDK_ROOT="$NDK" ANDROID_NDK_HOME="$NDK" ANDROID_NDK="$NDK"
-          echo "Using NDK at $NDK"
+          echo "Using NDK at $NDK ($(grep Pkg.Revision "$NDK/source.properties" | cut -d= -f2 | tr -d ' '))"
           # Align native code to 16 KB pages: Android 15+ devices with 16 KB
           # pages can't load libraries built with the old 4 KB alignment.
           export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
