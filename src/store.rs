@@ -65,9 +65,13 @@ pub fn load_journal(path: &Path) -> Journal {
     }
 }
 
+/// Serialises saves within this process (the sync thread and the UI can save at once).
+static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Saves atomically, keeping the previous version as `<name>.bak`.
 pub fn save_journal(path: &Path, j: &Journal) -> io::Result<()> {
     let text = serde_json::to_string_pretty(j).map_err(io::Error::other)?;
+    let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if path.exists() {
         let mut bak = path.as_os_str().to_owned();
         bak.push(".bak");
@@ -91,10 +95,15 @@ fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    // A unique temporary name, so two writers never share one half-written file.
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    tmp.push(format!(".tmp-{}-{n}", std::process::id()));
     std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 #[cfg(test)]
@@ -126,7 +135,9 @@ mod tests {
         save_journal(&p, &Journal::default()).unwrap();
         save_journal(&p, &Journal::default()).unwrap();
         assert!(d.join("brewlog.json.bak").exists());
-        assert!(!d.join("brewlog.json.tmp").exists());
+        let leftovers = std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp")).count();
+        assert_eq!(leftovers, 0);
     }
 
     #[test]
@@ -150,6 +161,32 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_saves_never_fail_or_corrupt() {
+        // The sync server thread and the UI thread can save at the same moment.
+        let d = tmpdir("concurrent");
+        let p = d.join("brewlog.json");
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let p = p.clone();
+                std::thread::spawn(move || {
+                    let mut j = Journal::default();
+                    for _ in 0..200 {
+                        j.upsert_coffee(Coffee { roaster: format!("thread {i}"), ..Coffee::default() });
+                    }
+                    for _ in 0..40 {
+                        save_journal(&p, &j).expect("save failed");
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().expect("a saving thread panicked");
+        }
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(serde_json::from_str::<Journal>(&text).is_ok(), "saved file is not valid JSON");
+    }
+
+    #[test]
     fn missing_settings_get_defaults() {
         let d = tmpdir("settings");
         let s = load_settings(&d.join("settings.json"));
@@ -165,8 +202,7 @@ mod tests {
     fn settings_round_trip() {
         let d = tmpdir("settings-rt");
         let p = d.join("settings.json");
-        let mut s = Settings::default();
-        s.remote_addr = "192.168.1.20".into();
+        let s = Settings { remote_addr: "192.168.1.20".into(), ..Settings::default() };
         save_settings(&p, &s).unwrap();
         assert_eq!(load_settings(&p), s);
     }

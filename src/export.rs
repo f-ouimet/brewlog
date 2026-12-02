@@ -31,7 +31,7 @@ pub fn brews_csv(j: &Journal) -> String {
         "my_notes", "coffee_id", "brew_id",
     ];
     let mut brews: Vec<_> = j.live_brews().collect();
-    brews.sort_by(|a, b| b.brewed_at.cmp(&a.brewed_at));
+    brews.sort_by_key(|b| std::cmp::Reverse(b.brewed_at));
     let rows = brews
         .into_iter()
         .filter_map(|b| {
@@ -130,7 +130,7 @@ pub fn import_candidates(dirs: &[PathBuf]) -> Vec<PathBuf> {
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
         .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
         .collect();
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
     found.dedup_by(|a, b| a.1 == b.1);
     found.into_iter().map(|(_, p)| p).collect()
 }

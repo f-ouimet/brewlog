@@ -367,7 +367,7 @@ pub fn suggestions(j: &Journal, kind: &str, typed: &str) -> Vec<String> {
             None => counts.push((k, v, 1)),
         }
     }
-    counts.sort_by(|a, b| b.2.cmp(&a.2));
+    counts.sort_by_key(|c| std::cmp::Reverse(c.2));
     for d in defaults {
         if !counts.iter().any(|(k, _, _)| *k == group_key(d)) {
             counts.push((group_key(d), d.to_string(), 0));

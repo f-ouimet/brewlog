@@ -156,7 +156,9 @@ pub struct WhatWorked {
 
 pub fn what_worked(j: &Journal, threshold: f64, method_filter: &str) -> Vec<WhatWorked> {
     let filter = group_key(method_filter);
-    let mut buckets: Vec<((String, String, String), Vec<(&Brew, String)>)> = Vec::new();
+    // (variety, method, grinder) keys → liked brews with their coffee's variety spelling.
+    type Bucket<'a> = ((String, String, String), Vec<(&'a Brew, String)>);
+    let mut buckets: Vec<Bucket> = Vec::new();
     for b in j.live_brews() {
         if b.score.is_none_or(|s| s < threshold) || (!filter.is_empty() && group_key(&b.method) != filter) {
             continue;
@@ -239,7 +241,7 @@ pub fn fmt_range(r: Option<(f64, f64)>, fmt: impl Fn(f64) -> String) -> String {
 
 fn sort_items(items: &mut [CoffeeSummary], sort: SortBy) {
     match sort {
-        SortBy::Recent => items.sort_by(|a, b| b.last_brewed.cmp(&a.last_brewed)),
+        SortBy::Recent => items.sort_by_key(|s| std::cmp::Reverse(s.last_brewed)),
         SortBy::Best => items.sort_by(|a, b| desc(a.avg, b.avg).then_with(|| desc(a.best, b.best))),
     }
 }

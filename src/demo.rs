@@ -36,7 +36,8 @@ pub fn demo_journal() -> Journal {
         }));
     }
     // (coffee, days ago, method, clicks, g, temp, ml, secs, acid_bitter, strength, score, notes)
-    let brews: [(usize, i64, &str, f64, f64, f64, f64, u32, i8, i8, f64, &str); 16] = [
+    type Row = (usize, i64, &'static str, f64, f64, f64, f64, u32, i8, i8, f64, &'static str);
+    let brews: [Row; 16] = [
         (0, 9, "V60", 26.0, 15.0, 93.0, 250.0, 165, -3, -1, 6.5, "Bright but thin, a bit sour at the end"),
         (0, 7, "V60", 24.0, 15.0, 94.0, 250.0, 180, -1, 0, 8.0, "Much sweeter. Blueberry is there"),
         (0, 5, "V60", 23.0, 15.0, 94.0, 245.0, 190, 0, 0, 9.0, "Jam-like, long chocolate finish"),
