@@ -198,6 +198,12 @@ export component SettingsPage inherits Page {
             changed => { AppState.save-prefs(); }
         }
         Toggle {
+            text: "Show maps";
+            hint: "Finds where each coffee comes from and downloads map images from OpenStreetMap.";
+            checked <=> AppState.show-maps;
+            toggled => { AppState.save-prefs(); }
+        }
+        Toggle {
             text: "Higher click number = coarser grind";
             hint: "True for most grinders (Comandante, 1Zpresso, Niche, Baratza). Used by the next-brew tips.";
             checked <=> AppState.coarser-is-higher;

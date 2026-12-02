@@ -68,6 +68,10 @@ export component CoffeeFormPage inherits Page {
                 picked(v) => { AppState.add-variety(v); }
             }
         }
+    }
+
+    Card {
+        SectionTitle { text: "Origin"; }
         SuggestField {
             label: "Country";
             kind: "country";
@@ -79,6 +83,12 @@ export component CoffeeFormPage inherits Page {
             kind: "region";
             placeholder: "Guji, Huila, Nyeri";
             text <=> AppState.coffee-form.region;
+        }
+        Field {
+            label: "Altitude";
+            placeholder: "1900 or 1800-2100";
+            suffix: "m";
+            text <=> AppState.coffee-form.altitude;
         }
         SuggestField {
             label: "Cooperative / farm";
@@ -98,12 +108,47 @@ export component CoffeeFormPage inherits Page {
             placeholder: "Person or family behind it";
             text <=> AppState.coffee-form.producer;
         }
+        Field {
+            label: "Map location (optional)";
+            placeholder: "Found automatically, or type 2.53, -75.45";
+            text <=> AppState.coffee-form.location;
+        }
+    }
+
+    Card {
+        SectionTitle { text: "Processing"; }
         SuggestField {
             label: "Process";
             kind: "process";
             placeholder: "Washed, Natural, Honey";
             text <=> AppState.coffee-form.process;
         }
+        Field {
+            label: "Harvest";
+            placeholder: "e.g. Dec 2025 or 2025/26";
+            text <=> AppState.coffee-form.harvest;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Field {
+                label: "Density";
+                placeholder: "740";
+                suffix: "g/L";
+                input-type: InputType.decimal;
+                text <=> AppState.coffee-form.density;
+            }
+            Field {
+                label: "Moisture";
+                placeholder: "10.5";
+                suffix: "%";
+                input-type: InputType.decimal;
+                text <=> AppState.coffee-form.moisture;
+            }
+        }
+    }
+
+    Card {
+        SectionTitle { text: "Roast"; }
         ValueSlider {
             label: "Roast";
             minimum: 1;

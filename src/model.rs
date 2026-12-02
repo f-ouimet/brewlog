@@ -25,6 +25,22 @@ pub struct Coffee {
     pub country: String,
     /// Region within the country (terroir).
     pub region: String,
+    /// Altitude in metres, as written: "1900" or "1800-2100".
+    pub altitude: String,
+    /// When it was harvested, as written: "Dec 2025", "2025/26".
+    pub harvest: String,
+    /// Green-bean density in g/L.
+    pub density_gl: Option<f64>,
+    /// Green-bean moisture (humidity) in %.
+    pub moisture_pct: Option<f64>,
+    /// Map location (WGS84), found by the place search or typed in.
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    /// Map zoom level for that location (higher = closer).
+    pub map_zoom: Option<u8>,
+    /// Where the location came from: the place-search query that found it,
+    /// "manual", or "none: <query>" when the search found nothing.
+    pub location_source: String,
     pub process: String,
     /// 1 (light) to 10 (dark).
     pub roast_level: u8,
@@ -48,6 +64,14 @@ impl Default for Coffee {
             station: String::new(),
             country: String::new(),
             region: String::new(),
+            altitude: String::new(),
+            harvest: String::new(),
+            density_gl: None,
+            moisture_pct: None,
+            lat: None,
+            lon: None,
+            map_zoom: None,
+            location_source: String::new(),
             process: String::new(),
             roast_level: 5,
             roast_date: None,
@@ -86,6 +110,19 @@ impl Coffee {
     pub fn varieties(&self) -> Vec<String> {
         split_varieties(&self.variety)
     }
+}
+
+/// "1800-2100" → "1800–2100 m", "1900" → "1900 m"; text with units is kept.
+pub fn fmt_altitude(a: &str) -> String {
+    let t = a.trim();
+    if t.is_empty() {
+        return String::new();
+    }
+    if t.chars().any(|c| c.is_alphabetic()) {
+        return t.to_string();
+    }
+    let parts: Vec<&str> = t.split(['-', '–']).map(str::trim).filter(|p| !p.is_empty()).collect();
+    format!("{} m", parts.join("–"))
 }
 
 /// Splits "Bourbon, Caturra / SL28" into its varieties. Separators: , / + &
@@ -458,6 +495,17 @@ mod tests {
     fn old_coffees_without_origin_fields_still_load() {
         let c: Coffee = serde_json::from_str(r#"{"id":"x","roaster":"Onyx","variety":"Gesha"}"#).unwrap();
         assert_eq!((c.farm.as_str(), c.station.as_str(), c.region.as_str()), ("", "", ""));
+        assert_eq!((c.altitude.as_str(), c.harvest.as_str()), ("", ""));
+        assert_eq!((c.density_gl, c.moisture_pct, c.lat, c.lon), (None, None, None, None));
+    }
+
+    #[test]
+    fn altitude_reads_naturally() {
+        assert_eq!(fmt_altitude("1900"), "1900 m");
+        assert_eq!(fmt_altitude("1800-2100"), "1800–2100 m");
+        assert_eq!(fmt_altitude(" 1800 - 2100 "), "1800–2100 m");
+        assert_eq!(fmt_altitude("1900 masl"), "1900 masl");
+        assert_eq!(fmt_altitude(""), "");
     }
 
     #[test]

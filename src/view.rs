@@ -1,10 +1,12 @@
 //! Converts core data into the structs the Slint UI shows, and parses the
 //! forms back. No window needed, so all of this is unit-tested.
 
-use crate::app::{BrewForm, BrewRow, CoffeeForm, CoffeeRow, CoffeeView, LikedRow, StepRow, TipRow, WorkedRow};
+use crate::app::{
+    BrewForm, BrewRow, CoffeeForm, CoffeeRow, CoffeeView, DetailRow, LikedRow, StepRow, TipRow, WorkedRow,
+};
 use crate::model::{
-    Brew, BrewStep, Coffee, Journal, fmt_num, fmt_steps, fmt_time, group_key, join_varieties, parse_num, parse_time,
-    split_varieties,
+    Brew, BrewStep, Coffee, Journal, fmt_altitude, fmt_num, fmt_steps, fmt_time, group_key, join_varieties, parse_num,
+    parse_time, split_varieties,
 };
 use crate::stats::{CoffeeSummary, Group, fmt_range, recipe_line, what_worked};
 use crate::tips::{Tip, best_brew, days_off_roast};
@@ -101,19 +103,24 @@ pub fn coffee_choices(j: &Journal, query: &str, now: i64) -> Vec<CoffeeRow> {
 pub fn coffee_view(j: &Journal, id: &str, now: i64) -> CoffeeView {
     let Some(c) = j.coffee(id) else { return CoffeeView::default() };
     let sm = crate::stats::summaries(j).into_iter().find(|x| x.coffee_id == id);
-    let mut facts: Vec<SharedString> = c.varieties().into_iter().map(s).collect();
-    let origin = join_nonempty(&[&c.region, &c.country], ", ");
-    for (label, v) in [
-        ("", &origin),
-        ("", &c.process),
-        ("Farm/co-op: ", &c.farm),
-        ("Station: ", &c.station),
-        ("By ", &c.producer),
-    ] {
-        if !v.trim().is_empty() {
-            facts.push(s(format!("{label}{}", v.trim())));
-        }
-    }
+    let facts: Vec<SharedString> = c.varieties().into_iter().map(s).collect();
+    let density = c.density_gl.map(|d| format!("{} g/L", fmt_num(Some(d)))).unwrap_or_default();
+    let moisture = c.moisture_pct.map(|m| format!("{}%", fmt_num(Some(m)))).unwrap_or_default();
+    let details: Vec<DetailRow> = [
+        ("Origin", join_nonempty(&[&c.region, &c.country], ", ")),
+        ("Altitude", fmt_altitude(&c.altitude)),
+        ("Cooperative / farm", c.farm.trim().to_string()),
+        ("Washing station", c.station.trim().to_string()),
+        ("Producer", c.producer.trim().to_string()),
+        ("Process", c.process.trim().to_string()),
+        ("Harvest", c.harvest.trim().to_string()),
+        ("Density", density),
+        ("Moisture", moisture),
+    ]
+    .into_iter()
+    .filter(|(_, v)| !v.is_empty())
+    .map(|(l, v)| DetailRow { label: s(l), value: s(v) })
+    .collect();
     let roast_date = match (&c.roast_date, days_off_roast(c.roast_date.as_deref(), now)) {
         (Some(d), Some(0)) => format!("Roasted today ({d})"),
         (Some(d), Some(n)) if n > 0 => format!("Roasted {d} · {n} {} ago", if n == 1 { "day" } else { "days" }),
@@ -125,6 +132,7 @@ pub fn coffee_view(j: &Journal, id: &str, now: i64) -> CoffeeView {
         title: s(c.title()),
         roaster: s(c.roaster.trim()),
         facts: ModelRc::new(VecModel::from(facts)),
+        details: ModelRc::new(VecModel::from(details)),
         roast_level: c.roast_level.clamp(1, 10) as i32,
         roast_date: s(roast_date),
         advertised_notes: s(c.advertised_notes.trim()),
@@ -321,10 +329,37 @@ pub fn coffee_form(c: Option<&Coffee>) -> CoffeeForm {
         station: s(c.station.as_str()),
         country: s(c.country.as_str()),
         region: s(c.region.as_str()),
+        altitude: s(c.altitude.as_str()),
+        location: s(location_text(c)),
         process: s(c.process.as_str()),
+        harvest: s(c.harvest.as_str()),
+        density: s(fmt_num(c.density_gl)),
+        moisture: s(fmt_num(c.moisture_pct)),
         roast_level: c.roast_level as f32,
         roast_date: s(c.roast_date.clone().unwrap_or_default()),
         advertised_notes: s(c.advertised_notes.as_str()),
+    }
+}
+
+/// "2.50000, -75.60000", or "" when the coffee has no map location.
+fn location_text(c: &Coffee) -> String {
+    match (c.lat, c.lon) {
+        (Some(lat), Some(lon)) => format!("{lat:.5}, {lon:.5}"),
+        _ => String::new(),
+    }
+}
+
+/// Parses "lat, lon" or "lat lon" (decimal degrees).
+fn parse_location(t: &str) -> Result<(f64, f64), String> {
+    let bad = || "Map location: use latitude, longitude, like 2.53, -75.45".to_string();
+    let parts: Vec<f64> = t
+        .split(|ch: char| ch == ',' || ch.is_whitespace())
+        .filter(|p| !p.is_empty())
+        .map(|p| p.parse::<f64>().map_err(|_| bad()))
+        .collect::<Result<_, _>>()?;
+    match parts[..] {
+        [lat, lon] if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) => Ok((lat, lon)),
+        _ => Err(bad()),
     }
 }
 
@@ -349,6 +384,37 @@ pub fn coffee_from_form(f: &CoffeeForm, existing: Option<&Coffee>) -> Result<Cof
     c.station = f.station.trim().to_string();
     c.country = f.country.trim().to_string();
     c.region = f.region.trim().to_string();
+    c.altitude = f.altitude.trim().to_string();
+    c.harvest = f.harvest.trim().to_string();
+    c.density_gl = field_num("Density", &f.density)?;
+    c.moisture_pct = match field_num("Moisture", &f.moisture)? {
+        Some(m) if m > 100.0 => return Err("Moisture: must be a percentage, 0 to 100".into()),
+        m => m,
+    };
+
+    // Map location: typed coordinates are kept as "manual"; a place found by
+    // the search is forgotten when the origin changes, so it's looked up again.
+    let typed = f.location.trim();
+    let before = existing.map(location_text).unwrap_or_default();
+    let clear = |c: &mut Coffee| {
+        c.lat = None;
+        c.lon = None;
+        c.map_zoom = None;
+        c.location_source.clear();
+    };
+    if typed.is_empty() {
+        clear(&mut c);
+    } else if typed != before {
+        let (lat, lon) = parse_location(typed)?;
+        c.lat = Some(lat);
+        c.lon = Some(lon);
+        c.map_zoom = Some(c.map_zoom.unwrap_or(crate::geo::MAX_ZOOM));
+        c.location_source = "manual".into();
+    } else if c.location_source != "manual"
+        && existing.is_some_and(|e| crate::geo::place_queries(e) != crate::geo::place_queries(&c))
+    {
+        clear(&mut c);
+    }
     c.process = f.process.trim().to_string();
     c.roast_level = f.roast_level.round().clamp(1.0, 10.0) as u8;
     c.roast_date = roast_date;
@@ -644,9 +710,85 @@ mod tests {
         let id = j.upsert_coffee(Coffee { variety: "Bourbon, Caturra".into(), region: "Huila".into(), country: "Colombia".into(), farm: "Finca X".into(), station: "Beneficio Y".into(), producer: "Ana".into(), ..Coffee::default() });
         let v = coffee_view(&j, &id, NOW);
         let facts: Vec<String> = v.facts.iter().map(|f| f.to_string()).collect();
-        for want in ["Bourbon", "Caturra", "Huila, Colombia", "Farm/co-op: Finca X", "Station: Beneficio Y", "By Ana"] {
-            assert!(facts.contains(&want.to_string()), "{want} not in {facts:?}");
+        assert_eq!(facts, vec!["Bourbon", "Caturra"]);
+        let details: Vec<(String, String)> = v.details.iter().map(|d| (d.label.to_string(), d.value.to_string())).collect();
+        for (l, val) in [("Origin", "Huila, Colombia"), ("Cooperative / farm", "Finca X"), ("Washing station", "Beneficio Y"), ("Producer", "Ana")] {
+            assert!(details.contains(&(l.to_string(), val.to_string())), "{l}: {val} not in {details:?}");
         }
+    }
+
+    fn huila() -> Coffee {
+        Coffee {
+            region: "Huila".into(), country: "Colombia".into(), altitude: "1800-2100".into(), harvest: "Dec 2025".into(),
+            density_gl: Some(740.0), moisture_pct: Some(10.5), lat: Some(2.5), lon: Some(-75.6), map_zoom: Some(7),
+            location_source: "Huila, Colombia".into(), ..Coffee::default()
+        }
+    }
+
+    #[test]
+    fn coffee_form_round_trips_bean_details() {
+        let c = huila();
+        let f = coffee_form(Some(&c));
+        assert_eq!((f.altitude.as_str(), f.harvest.as_str(), f.density.as_str(), f.moisture.as_str()), ("1800-2100", "Dec 2025", "740", "10.5"));
+        assert_eq!(f.location, "2.50000, -75.60000");
+        let back = coffee_from_form(&f, Some(&c)).unwrap();
+        assert_eq!((back.density_gl, back.moisture_pct), (Some(740.0), Some(10.5)));
+        // Untouched location and origin: the found place is kept as it was.
+        assert_eq!((back.lat, back.lon, back.location_source.as_str()), (Some(2.5), Some(-75.6), "Huila, Colombia"));
+    }
+
+    #[test]
+    fn bean_numbers_are_validated() {
+        let mut f = coffee_form(None);
+        f.density = "dense".into();
+        assert!(coffee_from_form(&f, None).unwrap_err().starts_with("Density"));
+        f.density = "-1".into();
+        assert!(coffee_from_form(&f, None).unwrap_err().starts_with("Density"));
+        f.density = "".into();
+        f.moisture = "150".into();
+        assert!(coffee_from_form(&f, None).unwrap_err().starts_with("Moisture"));
+    }
+
+    #[test]
+    fn typed_location_is_manual() {
+        let mut f = coffee_form(None);
+        f.location = "4.1234 -74.5".into();
+        let c = coffee_from_form(&f, None).unwrap();
+        assert_eq!((c.lat, c.lon, c.location_source.as_str(), c.map_zoom), (Some(4.1234), Some(-74.5), "manual", Some(11)));
+        f.location = "somewhere".into();
+        assert!(coffee_from_form(&f, None).unwrap_err().starts_with("Map location"));
+        f.location = "95, 10".into();
+        assert!(coffee_from_form(&f, None).unwrap_err().starts_with("Map location"));
+    }
+
+    #[test]
+    fn changing_origin_forgets_a_found_place_but_not_a_typed_one() {
+        let c = huila();
+        let mut f = coffee_form(Some(&c));
+        f.region = "Nariño".into();
+        let moved = coffee_from_form(&f, Some(&c)).unwrap();
+        assert_eq!((moved.lat, moved.location_source.as_str()), (None, ""));
+        let manual = Coffee { location_source: "manual".into(), ..huila() };
+        let mut f = coffee_form(Some(&manual));
+        f.region = "Nariño".into();
+        assert_eq!(coffee_from_form(&f, Some(&manual)).unwrap().lat, Some(2.5));
+        let mut f = coffee_form(Some(&manual));
+        f.location = " ".into();
+        let cleared = coffee_from_form(&f, Some(&manual)).unwrap();
+        assert_eq!((cleared.lat, cleared.location_source.as_str()), (None, ""));
+    }
+
+    #[test]
+    fn coffee_view_shows_bean_details() {
+        let mut j = Journal::default();
+        let id = j.upsert_coffee(huila());
+        let v = coffee_view(&j, &id, NOW);
+        let details: Vec<(String, String)> = v.details.iter().map(|d| (d.label.to_string(), d.value.to_string())).collect();
+        for (l, val) in [("Altitude", "1800–2100 m"), ("Harvest", "Dec 2025"), ("Density", "740 g/L"), ("Moisture", "10.5%")] {
+            assert!(details.contains(&(l.to_string(), val.to_string())), "{l}: {val} not in {details:?}");
+        }
+        // Empty fields are left out.
+        assert!(!details.iter().any(|(l, _)| l == "Producer"));
     }
 
     #[test]

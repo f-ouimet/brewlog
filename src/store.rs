@@ -12,6 +12,8 @@ pub struct Settings {
     pub device_id: String,
     pub liked_threshold: f64,
     pub coarser_is_higher: bool,
+    /// Look up places and download map images from OpenStreetMap.
+    pub show_maps: bool,
     /// "system", "light" or "dark".
     pub theme: String,
     pub host_enabled: bool,
@@ -28,6 +30,7 @@ impl Default for Settings {
             device_id: new_id(),
             liked_threshold: 8.0,
             coarser_is_higher: true,
+            show_maps: true,
             theme: "system".into(),
             host_enabled: false,
             host_port: 8765,

@@ -30,11 +30,17 @@ export struct TipRow {
     detail: string,
 }
 
+export struct DetailRow {
+    label: string,
+    value: string,
+}
+
 export struct CoffeeView {
     id: string,
     title: string,
     roaster: string,
     facts: [string],
+    details: [DetailRow],
     roast-level: int,
     roast-date: string,
     advertised-notes: string,
@@ -56,7 +62,12 @@ export struct CoffeeForm {
     station: string,
     country: string,
     region: string,
+    altitude: string,
+    location: string,
     process: string,
+    harvest: string,
+    density: string,
+    moisture: string,
     roast-level: float,
     roast-date: string,
     advertised-notes: string,

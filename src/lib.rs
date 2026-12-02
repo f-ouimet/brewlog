@@ -6,6 +6,7 @@
 pub mod app;
 pub mod demo;
 pub mod export;
+pub mod geo;
 pub mod merge;
 pub mod model;
 pub mod paths;
