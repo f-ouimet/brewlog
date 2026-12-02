@@ -1,0 +1,105 @@
+export struct CoffeeRow {
+    is-header: bool,
+    label: string,
+    coffee-id: string,
+    title: string,
+    subtitle: string,
+    avg: string,
+    avg-value: float,
+    detail: string,
+}
+
+export struct StepRow {
+    water: string,
+    at: string,
+}
+
+export struct BrewRow {
+    brew-id: string,
+    date: string,
+    score: string,
+    score-value: float,
+    summary: string,
+    steps: string,
+    taste: string,
+    notes: string,
+}
+
+export struct TipRow {
+    title: string,
+    detail: string,
+}
+
+export struct CoffeeView {
+    id: string,
+    title: string,
+    roaster: string,
+    facts: [string],
+    roast-level: int,
+    roast-date: string,
+    advertised-notes: string,
+    avg: string,
+    avg-value: float,
+    best: string,
+    best-value: float,
+    count: int,
+}
+
+export struct CoffeeForm {
+    id: string,
+    roaster: string,
+    name: string,
+    variety: string,
+    producer: string,
+    country: string,
+    process: string,
+    roast-level: float,
+    roast-date: string,
+    advertised-notes: string,
+}
+
+export struct BrewForm {
+    id: string,
+    coffee-id: string,
+    coffee-title: string,
+    coffee-subtitle: string,
+    has-history: bool,
+    start-mode: int,
+    brewed-at: string,
+    method: string,
+    grinder: string,
+    clicks: string,
+    coffee-g: string,
+    water-temp: string,
+    water-ml: string,
+    time: string,
+    steps: [StepRow],
+    advertised-notes: string,
+    my-notes: string,
+    acid-bitter: float,
+    strength: float,
+    score: float,
+    scored: bool,
+}
+
+export struct LikedRow {
+    coffee-id: string,
+    title: string,
+    subtitle: string,
+    avg: string,
+    avg-value: float,
+    detail: string,
+}
+
+export struct WorkedRow {
+    heading: string,
+    sub: string,
+    ranges: string,
+    best: string,
+}
+
+export struct FileRow {
+    name: string,
+    folder: string,
+    path: string,
+}

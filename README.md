@@ -1,0 +1,180 @@
+# Brewlog
+
+A coffee tasting journal for Linux and Android. Log each coffee and every brew
+of it, score your cups, and let Brewlog tell you what worked and what to
+change next time. The phone and the computer keep each other up to date over
+your home Wi-Fi. No account or cloud service needed.
+
+Written in Rust with the [Slint](https://slint.dev) UI toolkit: one codebase,
+a small native app on both platforms.
+
+| Coffees | A coffee | Brewing | Insights |
+|---|---|---|---|
+| ![](docs/screenshots/coffees.png) | ![](docs/screenshots/coffee.png) | ![](docs/screenshots/brew.png) | ![](docs/screenshots/insights.png) |
+
+## What it does
+
+- **Coffees** (one per bag): roaster, name, bean variety, producer, country,
+  process, light-to-dark roast slider, roast date and the roaster's
+  advertised notes.
+- **Brews**, always linked to a coffee, so every brew of the same bag stays
+  together: method, grinder, grinder clicks, coffee (g), water temperature
+  (°C), water (mL), brew time with a built-in timer, the coffee:water ratio,
+  and **pour steps** (how much water and when, one row per pour).
+- **Tasting**: advertised notes, your notes, an acidic ↔ bitter slider, a
+  weak ↔ strong slider and a score out of 10.
+- **Grouping**: list coffees by roaster, bean variety, country or process, sorted
+  by most recent or best score, with search.
+- **Next-brew tips**: based on how the last brew tasted, for example "Tasted sour:
+  grind finer, try 23 clicks (was 24)" or "Tasted weak: try 1:15.7, 16 g of
+  coffee for 250 ml". Also shows your best recipe so far, what worked for the
+  same bean variety, and warns when a roast is very fresh.
+- **Insights**: the coffees you liked most, and the grind / ratio /
+  temperature / time ranges behind your liked brews (8/10 or more by default),
+  per variety, method and grinder.
+- **Export**: brews and coffees as CSV (opens in any spreadsheet) plus a full
+  JSON backup. **Import** a JSON backup at any time: it merges and never
+  overwrites newer data.
+- **Sync** between the phone and the computer over Wi-Fi.
+- Light and dark themes; typing suggestions from values you've used before, so
+  "Onyx" and "onyx " don't end up as two roasters.
+
+## Install on Linux
+
+**From a release** (or from the `brewlog-linux-x86_64` file of a GitHub Actions run):
+
+```sh
+tar xzf brewlog-linux-x86_64.tar.gz
+cd brewlog
+./install.sh        # puts Brewlog in your applications menu
+```
+
+**From source** (needs [Rust](https://rustup.rs) 1.92 or newer):
+
+```sh
+# Debian/Ubuntu build libraries (other distros: the same packages by their names)
+sudo apt install build-essential libfontconfig1-dev libxkbcommon-dev
+cargo build --release
+./install.sh
+```
+
+The binary is self-contained apart from the usual desktop libraries (X11 or
+Wayland, OpenGL, fontconfig). If your machine has no working OpenGL, start it
+with `SLINT_BACKEND=winit-software brewlog`.
+
+## Get the Android app
+
+### Option A: let GitHub build it (free)
+
+1. Create a GitHub repository and push this folder to it.
+2. Open the **Actions** tab. The **Build** workflow runs on every push. When it
+   finishes, open the run and download **brewlog-android** (the APK) from
+   *Artifacts*. The **brewlog-linux-x86_64** file is there too.
+3. Copy the APK to your phone and open it. Android asks you to allow installing
+   apps from that source the first time.
+
+To publish a proper release with both files attached, push a tag:
+`git tag v0.1.0 && git push --tags`.
+
+**Set up a signing key once (recommended).** Android only installs an update
+over the existing app when both are signed with the same key. Without your own
+key, every build is signed with a new throwaway key, so you'd have to
+uninstall first and would lose any phone data you hadn't synced yet.
+
+```sh
+scripts/make-keystore.sh
+```
+
+Then, in the GitHub repo, go to *Settings → Secrets and variables → Actions*
+and add:
+
+- `ANDROID_KEYSTORE_B64`: the contents of `brewlog-release.keystore.b64`
+- `ANDROID_KEYSTORE_PASSWORD`: the password the script printed
+
+Keep `brewlog-release.keystore` safe and **don't commit it** (it's in `.gitignore`).
+
+### Option B: build it on your computer
+
+Needs the Android SDK and NDK (easiest via Android Studio's SDK Manager) and Java 17.
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi
+cargo install cargo-apk2
+export ANDROID_HOME=~/Android/Sdk
+export ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/<version>
+export CARGO_APK_RELEASE_KEYSTORE=$PWD/brewlog-release.keystore
+export CARGO_APK_RELEASE_KEYSTORE_PASSWORD=<your password>
+cargo apk2 build --release --lib
+# the APK is under target/release/apk/
+```
+
+With the phone connected by USB and debugging enabled, `cargo apk2 run --release --lib`
+installs and starts it.
+
+## Syncing the phone and the computer
+
+1. On the computer: **Settings → Let other devices sync with this one**. It
+   shows an address (like `192.168.1.20:8765`) and a 6-digit pairing code.
+2. On the phone: **Settings → Sync with another device**. Enter the address and
+   code, tap **Test**, then **Sync now**.
+
+After that the phone syncs by itself each time it opens, and **Sync now** works
+any time. Both devices need to be on the same Wi-Fi, and Brewlog must be open
+on the computer. Each entry keeps its most recent edit, and deletions sync too.
+
+Sync uses plain HTTP on your local network, protected by the pairing code.
+It's meant for your home network, not public Wi-Fi. If your computer has a
+firewall, allow TCP port 8765 (for example `sudo ufw allow 8765/tcp`).
+
+## Export and import
+
+**Settings → Export now** writes three files:
+
+| File | Contents |
+|---|---|
+| `brewlog-brews-<date>.csv` | one row per brew, with the coffee's details, ratio, days off roast and pour steps |
+| `brewlog-coffees-<date>.csv` | one row per coffee, with brew count, average and best score |
+| `brewlog-backup-<date>.json` | everything, for importing into Brewlog |
+
+They go to `~/Documents/Brewlog/` on Linux, or `Download/Brewlog/` on Android
+(or `Android/data/dev.brewlog.app/files/` if Downloads isn't writable).
+
+**Import** lists backups found in those folders and in `~/Downloads`, or takes
+a file path. On Android 13 and later, the phone may hide files made by other
+apps, so the easy way to get data onto the phone is to sync it from the computer.
+
+## Where your data lives
+
+| | Journal | Settings |
+|---|---|---|
+| Linux | `~/.local/share/brewlog/brewlog.json` | `~/.local/share/brewlog/settings.json` |
+| Android | the app's private storage | same |
+
+The journal is plain, readable JSON. Every save keeps the previous version as
+`brewlog.json.bak`. If the file is ever unreadable, Brewlog moves it to
+`brewlog.json.corrupt-<time>` instead of overwriting it. Set `BREWLOG_DATA_DIR`
+to use another folder. Crashes are written to `crash.log` in the same folder.
+
+To try the app with sample data: `BREWLOG_DATA_DIR=/tmp/brewlog-demo BREWLOG_DEMO=1 brewlog`.
+
+## Development
+
+```sh
+cargo test              # 90+ tests for everything outside the UI
+cargo run               # run the desktop app
+```
+
+| Path | What's there |
+|---|---|
+| `src/model.rs` | coffees, brews, pour steps, parsing |
+| `src/store.rs`, `src/paths.rs` | saving, settings, file locations |
+| `src/merge.rs`, `src/sync.rs` | last-writer-wins merge and Wi-Fi sync |
+| `src/stats.rs`, `src/tips.rs` | grouping, insights, next-brew tips |
+| `src/export.rs` | CSV/JSON export and import |
+| `src/view.rs`, `src/app.rs` | connecting the core to the UI |
+| `ui/*.slint` | the screens |
+| `docs/superpowers/` | design and implementation plan |
+
+## License
+
+MIT

@@ -1,0 +1,252 @@
+import { AppState } from "state.slint";
+import { Theme, Fmt, Bridge } from "theme.slint";
+import { Icon, IconBtn, Card, Body, Btn, SectionTitle } from "widgets.slint";
+import { CoffeesPage } from "coffees.slint";
+import { CoffeePage } from "coffee_page.slint";
+import { CoffeeFormPage } from "coffee_form.slint";
+import { BrewFormPage } from "brew_form.slint";
+import { InsightsPage } from "insights.slint";
+import { SettingsPage } from "settings.slint";
+
+export { AppState, Theme, Bridge }
+
+component TabItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+    accessible-role: tab;
+    accessible-label: text;
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        Rectangle {
+            height: 30px;
+            Rectangle {
+                width: 60px;
+                height: 30px;
+                border-radius: 15px;
+                background: root.selected ? Theme.accent-soft : transparent;
+                Icon {
+                    source: root.icon;
+                    tint: root.selected ? Theme.accent : Theme.muted;
+                }
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.selected ? Theme.text : Theme.muted;
+            font-size: 12px;
+            font-weight: root.selected ? 700 : 400;
+            horizontal-alignment: center;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Brewlog";
+    icon: @image-url("../assets/icon-256.png");
+    preferred-width: 980px;
+    preferred-height: 820px;
+    min-width: 320px;
+    min-height: 480px;
+    background: Theme.bg;
+    default-font-size: 15px;
+
+    property <length> kb: self.virtual-keyboard-size.height;
+    property <string> header-title: AppState.page == "coffee" ? AppState.coffee.title
+        : AppState.page == "coffee-edit" ? (AppState.coffee-form.id == "" ? "New coffee" : "Edit coffee")
+        : AppState.page == "brew-edit" ? "Edit brew"
+        : AppState.tab == 0 ? "Coffees"
+        : AppState.tab == 1 ? (AppState.brew.coffee-id == "" ? "New brew" : "Brewing")
+        : AppState.tab == 2 ? "Insights" : "Settings";
+
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape || e.text == Key.Back) {
+                if (AppState.confirm-text != "") {
+                    AppState.confirm-text = "";
+                    return accept;
+                }
+                if (AppState.page != "") {
+                    AppState.back();
+                    return accept;
+                }
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            padding-top: root.safe-area-insets.top;
+            padding-left: root.safe-area-insets.left;
+            padding-right: root.safe-area-insets.right;
+
+            Rectangle {
+                height: 58px;
+                HorizontalLayout {
+                    padding-left: AppState.page != "" ? 6px : max(18px, (root.width - Theme.max-content) / 2);
+                    padding-right: 12px;
+                    spacing: 4px;
+                    if AppState.page != "": IconBtn {
+                        icon: @image-url("icons/back.svg");
+                        label: "Back";
+                        y: (parent.height - self.height) / 2;
+                        clicked => { AppState.back(); }
+                    }
+                    Text {
+                        text: root.header-title;
+                        color: Theme.text;
+                        font-size: 22px;
+                        font-weight: 800;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if AppState.syncing: Icon {
+                        source: @image-url("icons/sync.svg");
+                        tint: Theme.muted;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                CoffeesPage {
+                    visible: AppState.page == "" && AppState.tab == 0;
+                    extra-bottom: root.kb;
+                }
+                BrewFormPage {
+                    visible: (AppState.page == "" && AppState.tab == 1) || AppState.page == "brew-edit";
+                    extra-bottom: root.kb;
+                }
+                InsightsPage {
+                    visible: AppState.page == "" && AppState.tab == 2;
+                }
+                SettingsPage {
+                    visible: AppState.page == "" && AppState.tab == 3;
+                    extra-bottom: root.kb;
+                }
+                CoffeePage {
+                    visible: AppState.page == "coffee";
+                }
+                CoffeeFormPage {
+                    visible: AppState.page == "coffee-edit";
+                    extra-bottom: root.kb;
+                }
+            }
+
+            if AppState.page == "": Rectangle {
+                background: Theme.surface;
+                border-width: 0px;
+                VerticalLayout {
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.border;
+                    }
+                    HorizontalLayout {
+                        padding-left: max(0px, (root.width - Theme.max-content) / 2);
+                        padding-right: max(0px, (root.width - Theme.max-content) / 2);
+                        padding-bottom: root.safe-area-insets.bottom;
+                        TabItem {
+                            icon: @image-url("icons/bean.svg");
+                            text: "Coffees";
+                            selected: AppState.tab == 0;
+                            clicked => { AppState.select-tab(0); }
+                        }
+                        TabItem {
+                            icon: @image-url("icons/cup.svg");
+                            text: "Brew";
+                            selected: AppState.tab == 1;
+                            clicked => { AppState.select-tab(1); }
+                        }
+                        TabItem {
+                            icon: @image-url("icons/chart.svg");
+                            text: "Insights";
+                            selected: AppState.tab == 2;
+                            clicked => { AppState.select-tab(2); }
+                        }
+                        TabItem {
+                            icon: @image-url("icons/gear.svg");
+                            text: "Settings";
+                            selected: AppState.tab == 3;
+                            clicked => { AppState.select-tab(3); }
+                        }
+                    }
+                }
+            }
+            if AppState.page != "": Rectangle {
+                height: root.safe-area-insets.bottom;
+            }
+        }
+
+        if AppState.toast != "": Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - 96px - root.safe-area-insets.bottom - root.kb;
+            width: min(parent.width - 32px, toast-text.preferred-width + 40px);
+            height: toast-text.preferred-height + 24px;
+            border-radius: 14px;
+            background: Theme.dark ? #f2e9e1 : #2b1f17;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000050;
+            toast-text := Text {
+                x: 20px;
+                width: parent.width - 40px;
+                text: AppState.toast;
+                color: Theme.dark ? #2b1f17 : #f2e9e1;
+                font-size: 14px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        if AppState.confirm-text != "": Rectangle {
+            background: Theme.scrim;
+            TouchArea {
+                clicked => { AppState.confirm-text = ""; }
+            }
+            Card {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: min(parent.width - 40px, 420px);
+                SectionTitle { text: "Are you sure?"; }
+                Body { text: AppState.confirm-text; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    Btn {
+                        text: "Cancel";
+                        kind: 2;
+                        clicked => { AppState.confirm-text = ""; }
+                    }
+                    Btn {
+                        text: "Delete";
+                        kind: 3;
+                        clicked => {
+                            AppState.confirm-text = "";
+                            AppState.confirmed(AppState.confirm-kind, AppState.confirm-id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Timer {
+        interval: 2600ms;
+        running: AppState.toast != "";
+        triggered => { AppState.toast = ""; }
+    }
+
+    init => { fs.focus(); }
+}

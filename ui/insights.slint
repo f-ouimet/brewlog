@@ -1,0 +1,136 @@
+import { AppState } from "state.slint";
+import { LikedRow, WorkedRow } from "types.slint";
+import { Theme } from "theme.slint";
+import { Page, Card, ChipRow, ScoreBadge, Muted, Body, SectionTitle } from "widgets.slint";
+
+component LikedItem inherits Rectangle {
+    in property <LikedRow> data;
+    in property <int> rank;
+    height: 64px;
+    border-radius: 12px;
+    background: ta.pressed ? Theme.surface2 : transparent;
+    accessible-role: button;
+    accessible-label: data.title;
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 12px;
+        Text {
+            text: root.rank;
+            color: Theme.muted;
+            font-size: 15px;
+            font-weight: 800;
+            vertical-alignment: center;
+            min-width: 18px;
+            horizontal-stretch: 0;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.data.title;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Text {
+                text: root.data.subtitle;
+                color: Theme.muted;
+                font-size: 12px;
+                overflow: elide;
+            }
+            Text {
+                text: root.data.detail;
+                color: Theme.muted;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+        ScoreBadge {
+            text: root.data.avg;
+            value: root.data.avg-value;
+            caption: "avg";
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            AppState.select-tab(0);
+            AppState.open-coffee(root.data.coffee-id);
+        }
+    }
+}
+
+component WorkedItem inherits Rectangle {
+    in property <WorkedRow> data;
+    border-radius: 12px;
+    background: Theme.surface2;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        Text {
+            text: root.data.heading;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 800;
+            wrap: word-wrap;
+        }
+        if root.data.ranges != "": Text {
+            text: root.data.ranges;
+            color: Theme.accent;
+            font-size: 14px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+        Muted { text: root.data.sub + " · " + root.data.best; }
+    }
+}
+
+export component InsightsPage inherits Page {
+    Card {
+        SectionTitle { text: "Coffees you liked"; }
+        if AppState.liked-rows.length == 0: Muted {
+            text: "Score some brews and your favourites show up here, best first.";
+            font-size: 14px;
+        }
+        for r[i] in AppState.liked-rows: LikedItem {
+            data: r;
+            rank: i + 1;
+        }
+    }
+
+    Card {
+        SectionTitle { text: "What worked"; }
+        Muted {
+            text: "Recipes behind brews you scored " + AppState.liked-threshold + " or more, by bean variety, method and grinder.";
+            font-size: 13px;
+        }
+        if AppState.methods-used.length > 2: ChipRow {
+            items: AppState.methods-used;
+            selected: AppState.method-filter;
+            picked(m) => {
+                AppState.method-filter = m;
+                AppState.refresh-insights();
+            }
+        }
+        if AppState.worked-rows.length == 0: Muted {
+            text: "Nothing yet. Once you score a brew " + AppState.liked-threshold + "/10 or higher, its grind, ratio and temperature appear here.";
+            font-size: 14px;
+        }
+        for w in AppState.worked-rows: WorkedItem { data: w; }
+    }
+
+    Card {
+        SectionTitle { text: "Dial-in guide"; }
+        Body { text: "Change one thing at a time, then taste again."; font-weight: 700; }
+        Body { text: "Sour, sharp, thin: under-extracted. Grind finer, use hotter water or brew longer."; }
+        Body { text: "Bitter, harsh, drying: over-extracted. Grind coarser, use cooler water or brew shorter."; }
+        Body { text: "Weak, watery: use more coffee for the same water (a lower ratio, like 1:15 instead of 1:16)."; }
+        Body { text: "Too strong, heavy: use less coffee (a higher ratio, like 1:17)."; }
+        Body { text: "Sour and bitter at once: often uneven extraction. Check the grind, pour more evenly, or swirl the bed."; }
+        Muted { text: "Very fresh coffee (under about a week off roast) can taste sharp and brew unevenly while it releases gas."; }
+    }
+}

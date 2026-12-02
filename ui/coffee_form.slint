@@ -1,0 +1,112 @@
+import { AppState } from "state.slint";
+import { Theme, Fmt } from "theme.slint";
+import { Page, Card, Field, Area, SuggestField, ValueSlider, Btn, Muted, SectionTitle } from "widgets.slint";
+
+export component CoffeeFormPage inherits Page {
+    Card {
+        SectionTitle { text: "About this coffee"; }
+        SuggestField {
+            label: "Roaster";
+            kind: "roaster";
+            placeholder: "Who roasted it?";
+            text <=> AppState.coffee-form.roaster;
+        }
+        Field {
+            label: "Name on the bag (optional)";
+            placeholder: "e.g. Hambela Estate";
+            text <=> AppState.coffee-form.name;
+        }
+        SuggestField {
+            label: "Bean variety";
+            kind: "variety";
+            placeholder: "Gesha, SL28, Bourbon, Heirloom";
+            text <=> AppState.coffee-form.variety;
+        }
+        SuggestField {
+            label: "Producer";
+            kind: "producer";
+            placeholder: "Farm, washing station or producer";
+            text <=> AppState.coffee-form.producer;
+        }
+        SuggestField {
+            label: "Country";
+            kind: "country";
+            placeholder: "Ethiopia, Colombia, Kenya";
+            text <=> AppState.coffee-form.country;
+        }
+        SuggestField {
+            label: "Process";
+            kind: "process";
+            placeholder: "Washed, Natural, Honey";
+            text <=> AppState.coffee-form.process;
+        }
+        ValueSlider {
+            label: "Roast";
+            minimum: 1;
+            maximum: 10;
+            step: 1;
+            value <=> AppState.coffee-form.roast-level;
+            value-text: Fmt.roast-label(round(self.value)) + " (" + round(self.value) + "/10)";
+            left-label: "Light";
+            mid-label: "Medium";
+            right-label: "Dark";
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Field {
+                label: "Roast date (optional)";
+                placeholder: "YYYY-MM-DD";
+                text <=> AppState.coffee-form.roast-date;
+            }
+            VerticalLayout {
+                alignment: end;
+                horizontal-stretch: 0;
+                Btn {
+                    text: "Today";
+                    kind: 1;
+                    clicked => { AppState.fill-today(); }
+                }
+            }
+        }
+        Area {
+            label: "Advertised notes";
+            placeholder: "Tasting notes printed on the bag";
+            text <=> AppState.coffee-form.advertised-notes;
+        }
+    }
+    if AppState.coffee-form-error != "": Text {
+        text: AppState.coffee-form-error;
+        color: Theme.danger;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Btn {
+            text: "Save coffee";
+            has-icon: true;
+            icon: @image-url("icons/check.svg");
+            horizontal-stretch: 1;
+            clicked => { AppState.save-coffee(); }
+        }
+        Btn {
+            text: "Cancel";
+            kind: 2;
+            clicked => { AppState.back(); }
+        }
+    }
+    if AppState.coffee-form.id != "": HorizontalLayout {
+        alignment: start;
+        Btn {
+            text: "Delete coffee";
+            kind: 3;
+            has-icon: true;
+            icon: @image-url("icons/trash.svg");
+            clicked => {
+                AppState.confirm-kind = "coffee";
+                AppState.confirm-id = AppState.coffee-form.id;
+                AppState.confirm-text = "Delete this coffee and all its brews? This can't be undone.";
+            }
+        }
+    }
+}

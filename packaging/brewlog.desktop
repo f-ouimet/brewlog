@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Brewlog
+GenericName=Coffee tasting journal
+Comment=Log coffees and brews, find what worked, get tips for your next cup
+Exec=brewlog
+Icon=brewlog
+Terminal=false
+Categories=Utility;
+Keywords=coffee;brew;tasting;journal;espresso;pourover;
+StartupWMClass=brewlog

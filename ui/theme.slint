@@ -1,0 +1,80 @@
+import { Palette } from "std-widgets.slint";
+
+// Colours and sizes shared by every screen. Warm coffee tones, light and dark.
+export global Theme {
+    // 0 = follow the system, 1 = light, 2 = dark
+    in-out property <int> mode: 0;
+    out property <bool> dark: mode == 2 || (mode == 0 && Palette.color-scheme == ColorScheme.dark);
+
+    out property <color> bg: dark ? #1a1512 : #f6f1ec;
+    out property <color> surface: dark ? #251f1b : #ffffff;
+    out property <color> surface2: dark ? #322a24 : #f0e7de;
+    out property <color> text: dark ? #f2e9e1 : #2b1f17;
+    out property <color> muted: dark ? #b1a295 : #7a6a5d;
+    out property <color> accent: dark ? #dba36a : #8a4f24;
+    out property <color> on-accent: dark ? #1a1512 : #ffffff;
+    out property <color> accent-soft: dark ? #4a3423 : #f3e2d1;
+    out property <color> border: dark ? #41362e : #e4d8cc;
+    out property <color> danger: dark ? #f08b7b : #b3261e;
+    out property <color> good: dark ? #9fd08c : #3e7b31;
+    out property <color> scrim: #00000080;
+
+    out property <length> radius: 16px;
+    out property <length> max-content: 760px;
+    out property <length> font-small: 12px;
+    out property <length> font-body: 15px;
+    out property <length> font-title: 18px;
+    out property <length> font-big: 26px;
+
+    public pure function score-color(v: float) -> color {
+        if (v >= 8) { return good; }
+        if (v >= 6) { return accent; }
+        return danger;
+    }
+}
+
+// Small formatting helpers used in bindings.
+export global Fmt {
+    public pure function roast-label(level: int) -> string {
+        if (level <= 2) { return "Light"; }
+        if (level <= 4) { return "Medium-light"; }
+        if (level <= 6) { return "Medium"; }
+        if (level <= 8) { return "Medium-dark"; }
+        return "Dark";
+    }
+    public pure function signed(v: float) -> string {
+        if (v > 0) { return "+" + round(v); }
+        return "" + round(v);
+    }
+    public pure function balance(v: float) -> string {
+        if (v <= -4) { return "Very acidic (" + round(v) + ")"; }
+        if (v <= -2) { return "Acidic (" + round(v) + ")"; }
+        if (v < 0) { return "Slightly acidic (" + round(v) + ")"; }
+        if (v == 0) { return "Balanced"; }
+        if (v < 2) { return "Slightly bitter (+" + round(v) + ")"; }
+        if (v < 4) { return "Bitter (+" + round(v) + ")"; }
+        return "Very bitter (+" + round(v) + ")";
+    }
+    public pure function strength(v: float) -> string {
+        if (v <= -4) { return "Very weak (" + round(v) + ")"; }
+        if (v <= -2) { return "Weak (" + round(v) + ")"; }
+        if (v < 0) { return "A bit weak (" + round(v) + ")"; }
+        if (v == 0) { return "Just right"; }
+        if (v < 2) { return "A bit strong (+" + round(v) + ")"; }
+        if (v < 4) { return "Strong (+" + round(v) + ")"; }
+        return "Very strong (+" + round(v) + ")";
+    }
+    public pure function mmss(seconds: int) -> string {
+        let m = floor(seconds / 60);
+        let s = mod(seconds, 60);
+        return m + ":" + (s < 10 ? "0" : "") + s;
+    }
+}
+
+// Rust-backed helpers (set in src/app.rs).
+export global Bridge {
+    // Bumped by Rust whenever the journal changes, so suggestion lists refresh.
+    in property <int> revision;
+    pure callback suggest(/* kind */ string, /* typed text */ string, /* revision */ int) -> [string];
+    pure callback ratio-text(/* coffee g */ string, /* water ml */ string) -> string;
+}

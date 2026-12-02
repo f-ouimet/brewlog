@@ -1,0 +1,211 @@
+import { AppState } from "state.slint";
+import { BrewRow, TipRow } from "types.slint";
+import { Theme, Fmt } from "theme.slint";
+import { Page, Card, ScoreBadge, Muted, Body, Btn, SectionTitle, Tag } from "widgets.slint";
+
+component Stat inherits Rectangle {
+    in property <string> value;
+    in property <string> label;
+    in property <color> tint: Theme.text;
+    background: Theme.surface;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.border;
+    height: 70px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.value == "" ? "–" : root.value;
+            color: root.value == "" ? Theme.muted : root.tint;
+            font-size: 24px;
+            font-weight: 800;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.label;
+            color: Theme.muted;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component BrewCard inherits Rectangle {
+    in property <BrewRow> data;
+    background: ta.pressed ? Theme.surface2 : Theme.surface;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.border;
+    accessible-role: button;
+    accessible-label: "Brew " + data.date;
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 12px;
+        ScoreBadge {
+            text: root.data.score;
+            value: root.data.score-value;
+            y: (parent.height - self.height) / 2;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.data.date;
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 700;
+            }
+            if root.data.summary != "": Muted { text: root.data.summary; }
+            if root.data.steps != "": Muted { text: root.data.steps; }
+            if root.data.taste != "": Muted { text: root.data.taste; }
+            if root.data.notes != "": Text {
+                text: root.data.notes;
+                color: Theme.text;
+                font-size: 13px;
+                wrap: word-wrap;
+                font-italic: true;
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { AppState.edit-brew(root.data.brew-id); }
+    }
+}
+
+export component TipsCard inherits Card {
+    in property <string> heading;
+    in property <[TipRow]> tips;
+    background: Theme.accent-soft;
+    border-width: 0px;
+    SectionTitle { text: root.heading; }
+    for t[i] in root.tips: VerticalLayout {
+        spacing: 2px;
+        Text {
+            text: t.title;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: i == 0 ? 800 : 700;
+            wrap: word-wrap;
+        }
+        Body {
+            text: t.detail;
+            font-size: 14px;
+        }
+    }
+}
+
+export component CoffeePage inherits Page {
+    property <string> cid: AppState.coffee.id;
+    changed cid => { self.content-y = 0; }
+
+    Card {
+        Text {
+            text: AppState.coffee.title;
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 800;
+            wrap: word-wrap;
+        }
+        if AppState.coffee.roaster != "": Text {
+            text: AppState.coffee.roaster;
+            color: Theme.accent;
+            font-size: 16px;
+            font-weight: 600;
+        }
+        if AppState.coffee.facts.length > 0: Flickable {
+            height: 30px;
+            content-width: max(self.width, tags.preferred-width);
+            interactive: tags.preferred-width > self.width;
+            tags := HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                height: 28px;
+                for f in AppState.coffee.facts: Tag { text: f; }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                Muted { text: "Roast"; }
+                Text {
+                    text: Fmt.roast-label(AppState.coffee.roast-level) + " (" + AppState.coffee.roast-level + "/10)";
+                    color: Theme.text;
+                    font-size: 13px;
+                    horizontal-alignment: right;
+                }
+            }
+            bar := Rectangle {
+                height: 10px;
+                border-radius: 5px;
+                background: @linear-gradient(90deg, #e2c29f 0%, #a8703f 45%, #5a341b 75%, #24140b 100%);
+                Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    y: -4px;
+                    x: (bar.width - self.width) * (AppState.coffee.roast-level - 1) / 9;
+                    border-radius: 9px;
+                    background: Theme.surface;
+                    border-width: 4px;
+                    border-color: Theme.accent;
+                    drop-shadow-blur: 2px;
+                    drop-shadow-color: #00000040;
+                }
+            }
+            if AppState.coffee.roast-date != "": Muted { text: AppState.coffee.roast-date; }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        Stat {
+            value: AppState.coffee.avg;
+            label: "average";
+            tint: Theme.score-color(AppState.coffee.avg-value);
+        }
+        Stat {
+            value: AppState.coffee.best;
+            label: "best";
+            tint: Theme.score-color(AppState.coffee.best-value);
+        }
+        Stat {
+            value: AppState.coffee.count;
+            label: AppState.coffee.count == 1 ? "brew" : "brews";
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Btn {
+            text: "Brew this";
+            has-icon: true;
+            icon: @image-url("icons/cup.svg");
+            horizontal-stretch: 1;
+            clicked => { AppState.start-brew(AppState.coffee.id, 0); }
+        }
+        Btn {
+            text: "Edit";
+            kind: 1;
+            has-icon: true;
+            icon: @image-url("icons/edit.svg");
+            clicked => { AppState.edit-coffee(AppState.coffee.id); }
+        }
+    }
+
+    if AppState.coffee.advertised-notes != "": Card {
+        Muted { text: "Advertised notes"; }
+        Body { text: AppState.coffee.advertised-notes; }
+    }
+
+    if AppState.coffee-tips.length > 0: TipsCard {
+        heading: "For your next brew";
+        tips: AppState.coffee-tips;
+    }
+
+    SectionTitle {
+        text: AppState.coffee-brews.length == 0 ? "No brews yet" : "Brews (" + AppState.coffee-brews.length + ")";
+    }
+    for b in AppState.coffee-brews: BrewCard { data: b; }
+}
