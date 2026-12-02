@@ -1,6 +1,6 @@
 //! Summaries, grouping and the "what worked" insights.
 
-use crate::model::{Brew, Journal, fmt_num, fmt_ratio, fmt_time, group_key};
+use crate::model::{Brew, Journal, fmt_num, fmt_ratio, fmt_time, group_key, split_varieties};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -9,6 +9,7 @@ pub struct CoffeeSummary {
     pub title: String,
     pub roaster: String,
     pub country: String,
+    pub region: String,
     pub variety: String,
     pub process: String,
     pub avg: Option<f64>,
@@ -26,6 +27,7 @@ pub enum GroupBy {
     Roaster,
     Variety,
     Country,
+    Region,
     Process,
 }
 
@@ -62,6 +64,7 @@ pub fn summaries(j: &Journal) -> Vec<CoffeeSummary> {
                 title: c.title(),
                 roaster: c.roaster.trim().to_string(),
                 country: c.country.trim().to_string(),
+                region: c.region.trim().to_string(),
                 variety: c.variety.trim().to_string(),
                 process: c.process.trim().to_string(),
                 avg: mean(&scores),
@@ -82,7 +85,10 @@ pub fn group(j: &Journal, by: GroupBy, sort: SortBy, query: &str) -> Vec<Group> 
         .live_coffees()
         .filter(|c| {
             q.is_empty()
-                || [&c.roaster, &c.name, &c.variety, &c.producer, &c.country, &c.process, &c.advertised_notes]
+                || [
+                    &c.roaster, &c.name, &c.variety, &c.producer, &c.farm, &c.station, &c.country, &c.region,
+                    &c.process, &c.advertised_notes,
+                ]
                     .iter()
                     .any(|f| group_key(f).contains(&q))
         })
@@ -91,34 +97,46 @@ pub fn group(j: &Journal, by: GroupBy, sort: SortBy, query: &str) -> Vec<Group> 
     let items: Vec<CoffeeSummary> =
         summaries(j).into_iter().filter(|s| matches.contains(s.coffee_id.as_str())).collect();
 
-    let field = |s: &CoffeeSummary| -> String {
+    // A coffee can sit in several groups: a blend appears under each of its varieties.
+    let values = |s: &CoffeeSummary| -> Vec<String> {
+        let one = |v: &str| vec![v.split_whitespace().collect::<Vec<_>>().join(" ")];
         match by {
-            GroupBy::Coffee => String::new(),
-            GroupBy::Roaster => s.roaster.clone(),
-            GroupBy::Variety => s.variety.clone(),
-            GroupBy::Country => s.country.clone(),
-            GroupBy::Process => s.process.clone(),
+            GroupBy::Coffee => vec![String::new()],
+            GroupBy::Roaster => one(&s.roaster),
+            GroupBy::Variety => {
+                let v = split_varieties(&s.variety);
+                if v.is_empty() { vec![String::new()] } else { v }
+            }
+            GroupBy::Country => one(&s.country),
+            GroupBy::Region => one(&s.region),
+            GroupBy::Process => one(&s.process),
         }
     };
 
-    let mut buckets: Vec<(String, Vec<CoffeeSummary>)> = Vec::new();
+    // (key, spellings seen, coffees)
+    let mut buckets: Vec<(String, Vec<String>, Vec<CoffeeSummary>)> = Vec::new();
     for s in items {
-        let key = group_key(&field(&s));
-        match buckets.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, v)) => v.push(s),
-            None => buckets.push((key, vec![s])),
+        for v in values(&s) {
+            let key = group_key(&v);
+            match buckets.iter_mut().find(|(k, _, _)| *k == key) {
+                Some((_, spellings, list)) => {
+                    spellings.push(v);
+                    list.push(s.clone());
+                }
+                None => buckets.push((key, vec![v], vec![s.clone()])),
+            }
         }
     }
 
     let mut groups: Vec<Group> = buckets
         .into_iter()
-        .map(|(key, mut items)| {
+        .map(|(key, spellings, mut items)| {
             let label = if by == GroupBy::Coffee {
                 String::new()
             } else if key.is_empty() {
                 UNKNOWN.to_string()
             } else {
-                most_common(items.iter().map(|s| collapse(&field(s))))
+                most_common(spellings.into_iter())
             };
             let total: f64 = items.iter().filter_map(|s| s.avg.map(|a| a * s.scored as f64)).sum();
             let scored: usize = items.iter().map(|s| s.scored).sum();
@@ -163,11 +181,17 @@ pub fn what_worked(j: &Journal, threshold: f64, method_filter: &str) -> Vec<What
         if b.score.is_none_or(|s| s < threshold) || (!filter.is_empty() && group_key(&b.method) != filter) {
             continue;
         }
-        let variety = j.coffee(&b.coffee_id).map(|c| c.variety.clone()).unwrap_or_default();
-        let key = (group_key(&variety), group_key(&b.method), group_key(&b.grinder));
-        match buckets.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, v)) => v.push((b, variety)),
-            None => buckets.push((key, vec![(b, variety)])),
+        // A blend's brew counts towards each of its varieties.
+        let mut varieties = j.coffee(&b.coffee_id).map(|c| c.varieties()).unwrap_or_default();
+        if varieties.is_empty() {
+            varieties.push(String::new());
+        }
+        for variety in varieties {
+            let key = (group_key(&variety), group_key(&b.method), group_key(&b.grinder));
+            match buckets.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, v)) => v.push((b, variety)),
+                None => buckets.push((key, vec![(b, variety)])),
+            }
         }
     }
     let mut out: Vec<WhatWorked> = buckets
@@ -384,6 +408,48 @@ mod tests {
         add_brew(&mut j, &b, Some(9.0), None, "V60");
         let g = group(&j, GroupBy::Roaster, SortBy::Recent, "");
         assert_eq!(g[0].avg, Some(7.0));
+    }
+
+    #[test]
+    fn multi_variety_coffee_is_in_each_variety_group() {
+        let mut j = Journal::default();
+        add_coffee(&mut j, "Onyx", "Bourbon, Caturra");
+        add_coffee(&mut j, "Sey", "caturra");
+        let g = group(&j, GroupBy::Variety, SortBy::Recent, "");
+        let labels: Vec<(&str, usize)> = g.iter().map(|g| (g.label.as_str(), g.count)).collect();
+        assert_eq!(labels, vec![("Bourbon", 1), ("Caturra", 2)]);
+    }
+
+    #[test]
+    fn group_by_region() {
+        let mut j = Journal::default();
+        j.upsert_coffee(Coffee { region: "Guji".into(), country: "Ethiopia".into(), ..Coffee::default() });
+        j.upsert_coffee(Coffee { region: "guji ".into(), ..Coffee::default() });
+        j.upsert_coffee(Coffee::default());
+        let g = group(&j, GroupBy::Region, SortBy::Recent, "");
+        let labels: Vec<(&str, usize)> = g.iter().map(|g| (g.label.as_str(), g.count)).collect();
+        assert_eq!(labels, vec![("Guji", 2), ("Unknown", 1)]);
+    }
+
+    #[test]
+    fn search_matches_origin_fields() {
+        let mut j = Journal::default();
+        j.upsert_coffee(Coffee { station: "Kamwangi Factory".into(), ..Coffee::default() });
+        j.upsert_coffee(Coffee { farm: "Finca Tamana".into(), ..Coffee::default() });
+        j.upsert_coffee(Coffee { region: "Huila".into(), ..Coffee::default() });
+        for q in ["kamwangi", "tamana", "huila"] {
+            assert_eq!(group(&j, GroupBy::Coffee, SortBy::Recent, q)[0].items.len(), 1, "{q}");
+        }
+    }
+
+    #[test]
+    fn what_worked_counts_a_blend_under_each_variety() {
+        let mut j = Journal::default();
+        let c = add_coffee(&mut j, "Onyx", "Bourbon, Caturra");
+        add_brew(&mut j, &c, Some(9.0), Some(22.0), "V60");
+        let w = what_worked(&j, 8.0, "");
+        let varieties: Vec<&str> = w.iter().map(|w| w.variety.as_str()).collect();
+        assert_eq!(varieties, vec!["Bourbon", "Caturra"]);
     }
 
     #[test]

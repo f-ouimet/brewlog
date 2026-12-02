@@ -14,16 +14,19 @@ a small native app on both platforms.
 
 ## What it does
 
-- **Coffees** (one per bag): roaster, name, bean variety, producer, country,
-  process, light-to-dark roast slider, roast date and the roaster's
-  advertised notes.
+- **Coffees** (one per bag): roaster, name, bean varieties (several for
+  blends), country, region (terroir), altitude, cooperative / farm, washing
+  station, producer, process, harvest, green-bean density (g/L) and moisture
+  (%), light-to-dark roast slider, roast date and the roaster's advertised notes.
+- **Map** of where each coffee comes from, from OpenStreetMap (see below).
 - **Brews**, always linked to a coffee, so every brew of the same bag stays
   together: method, grinder, grinder clicks, coffee (g), water temperature
   (°C), water (mL), brew time with a built-in timer, the coffee:water ratio,
   and **pour steps** (how much water and when, one row per pour).
 - **Tasting**: advertised notes, your notes, an acidic ↔ bitter slider, a
   weak ↔ strong slider and a score out of 10.
-- **Grouping**: list coffees by roaster, bean variety, country or process, sorted
+- **Grouping**: list coffees by roaster, bean variety, country, region or process
+  (a blend shows up under each of its varieties), sorted
   by most recent or best score, with search.
 - **Next-brew tips**: based on how the last brew tasted, for example "Tasted sour:
   grind finer, try 23 clicks (was 24)" or "Tasted weak: try 1:15.7, 16 g of
@@ -113,6 +116,20 @@ on the computer. Each entry keeps its most recent edit, and deletions sync too.
 Sync uses plain HTTP on your local network, protected by the pairing code.
 It's meant for your home network, not public Wi-Fi. If your computer has a
 firewall, allow TCP port 8765 (for example `sudo ufw allow 8765/tcp`).
+
+## Maps
+
+Each coffee's page shows a map of where it comes from. Brewlog finds the place
+with OpenStreetMap's search ([Nominatim](https://nominatim.org)), trying the
+washing station or farm first, then the region, then the country. It does
+this once per coffee and saves the result, which syncs too. If the spot is
+wrong, type exact coordinates in the coffee's **Map location** field (for
+example `2.53, -75.45`).
+
+Map images come from OpenStreetMap's tile servers and are cached on the
+device for 30 days. Looking up a place sends its name (farm, region,
+country) to OpenStreetMap. Turn this off with **Settings → Show maps**.
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 ## Export and import
 

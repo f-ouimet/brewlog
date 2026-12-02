@@ -9,7 +9,7 @@ export global AppState {
     callback back();
 
     // ---- coffees list ----
-    in-out property <int> group-by: 0;     // 0 Coffee, 1 Roaster, 2 Variety, 3 Country, 4 Process
+    in-out property <int> group-by: 0;     // 0 Coffee, 1 Roaster, 2 Variety, 3 Country, 4 Region, 5 Process
     in-out property <int> sort-by: 0;      // 0 Recent, 1 Best
     in-out property <string> query;
     in property <[CoffeeRow]> coffee-rows;
@@ -21,6 +21,13 @@ export global AppState {
     in property <CoffeeView> coffee;
     in property <[BrewRow]> coffee-brews;
     in property <[TipRow]> coffee-tips;
+    // Map of where the coffee comes from.
+    in property <bool> map-ready;
+    in property <image> map-image;
+    in property <string> map-label;     // "Around Huila, Colombia" / "Pinned location"
+    in property <string> map-status;    // "Finding …", "Couldn't find …", ""
+    in property <bool> can-open-links;
+    callback open-map();
 
     // ---- coffee form ----
     in-out property <CoffeeForm> coffee-form;
@@ -29,6 +36,8 @@ export global AppState {
     callback edit-coffee(string);
     callback save-coffee();
     callback fill-today();
+    callback add-variety(string);
+    callback remove-variety(int);
 
     // ---- brew form ----
     in-out property <BrewForm> brew;
@@ -69,6 +78,7 @@ export global AppState {
     in property <string> import-status;
     in-out property <float> liked-threshold: 8;
     in-out property <bool> coarser-is-higher: true;
+    in-out property <bool> show-maps: true;
     in property <string> data-location;
     in property <string> version;
     callback set-host(bool);

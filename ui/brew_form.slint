@@ -65,7 +65,11 @@ export component BrewFormPage inherits Rectangle {
         }
     }
 
-    Page {
+    // Start at the top when another brew is loaded into the form.
+    property <string> form-key: AppState.brew.id + "|" + AppState.brew.coffee-id;
+    changed form-key => { scroller.content-y = 0; }
+
+    scroller := Page {
         extra-bottom: root.extra-bottom;
 
         // ---- which coffee

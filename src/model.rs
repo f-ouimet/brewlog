@@ -16,8 +16,31 @@ pub struct Coffee {
     pub roaster: String,
     pub name: String,
     pub variety: String,
+    /// Person or estate behind the coffee.
     pub producer: String,
+    /// Cooperative or farm.
+    pub farm: String,
+    /// Washing station / mill.
+    pub station: String,
     pub country: String,
+    /// Region within the country (terroir).
+    pub region: String,
+    /// Altitude in metres, as written: "1900" or "1800-2100".
+    pub altitude: String,
+    /// When it was harvested, as written: "Dec 2025", "2025/26".
+    pub harvest: String,
+    /// Green-bean density in g/L.
+    pub density_gl: Option<f64>,
+    /// Green-bean moisture (humidity) in %.
+    pub moisture_pct: Option<f64>,
+    /// Map location (WGS84), found by the place search or typed in.
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    /// Map zoom level for that location (higher = closer).
+    pub map_zoom: Option<u8>,
+    /// Where the location came from: the place-search query that found it,
+    /// "manual", or "none: <query>" when the search found nothing.
+    pub location_source: String,
     pub process: String,
     /// 1 (light) to 10 (dark).
     pub roast_level: u8,
@@ -37,7 +60,18 @@ impl Default for Coffee {
             name: String::new(),
             variety: String::new(),
             producer: String::new(),
+            farm: String::new(),
+            station: String::new(),
             country: String::new(),
+            region: String::new(),
+            altitude: String::new(),
+            harvest: String::new(),
+            density_gl: None,
+            moisture_pct: None,
+            lat: None,
+            lon: None,
+            map_zoom: None,
+            location_source: String::new(),
             process: String::new(),
             roast_level: 5,
             roast_date: None,
@@ -47,13 +81,19 @@ impl Default for Coffee {
 }
 
 impl Coffee {
-    /// Display name: bag name, else "producer variety", else "roaster coffee".
+    /// Display name: bag name, else "<producer, farm or station> <variety>",
+    /// else "<roaster> coffee".
     pub fn title(&self) -> String {
         let name = self.name.trim();
         if !name.is_empty() {
             return name.to_string();
         }
-        let pv = format!("{} {}", self.producer.trim(), self.variety.trim());
+        let origin = [&self.producer, &self.farm, &self.station]
+            .into_iter()
+            .map(|s| s.trim())
+            .find(|s| !s.is_empty())
+            .unwrap_or("");
+        let pv = format!("{origin} {}", self.variety.trim());
         let pv = pv.trim();
         if !pv.is_empty() {
             return pv.to_string();
@@ -63,6 +103,45 @@ impl Coffee {
         }
         "Unnamed coffee".to_string()
     }
+}
+
+impl Coffee {
+    /// The coffee's varieties: one, or several for blends ("Bourbon, Caturra").
+    pub fn varieties(&self) -> Vec<String> {
+        split_varieties(&self.variety)
+    }
+}
+
+/// "1800-2100" → "1800–2100 m", "1900" → "1900 m"; text with units is kept.
+pub fn fmt_altitude(a: &str) -> String {
+    let t = a.trim();
+    if t.is_empty() {
+        return String::new();
+    }
+    if t.chars().any(|c| c.is_alphabetic()) {
+        return t.to_string();
+    }
+    let parts: Vec<&str> = t.split(['-', '–']).map(str::trim).filter(|p| !p.is_empty()).collect();
+    format!("{} m", parts.join("–"))
+}
+
+/// Splits "Bourbon, Caturra / SL28" into its varieties. Separators: , / + &
+pub fn split_varieties(s: &str) -> Vec<String> {
+    s.split([',', '/', '+', '&'])
+        .map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|v| !v.is_empty())
+        .collect()
+}
+
+/// Joins varieties as "Bourbon, Caturra", trimming and dropping repeats.
+pub fn join_varieties(varieties: &[String]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for v in varieties.iter().flat_map(|v| split_varieties(v)) {
+        if !out.iter().any(|o| group_key(o) == group_key(&v)) {
+            out.push(v);
+        }
+    }
+    out.join(", ")
 }
 
 /// One pour: how much water, starting when (seconds from the start).
@@ -389,6 +468,44 @@ mod tests {
         assert_eq!(c.title(), "Onyx coffee");
         c.roaster.clear();
         assert_eq!(c.title(), "Unnamed coffee");
+    }
+
+    #[test]
+    fn varieties_split_on_common_separators() {
+        let c = Coffee { variety: "Bourbon, Caturra / SL28 + Typica & Gesha".into(), ..Coffee::default() };
+        assert_eq!(c.varieties(), vec!["Bourbon", "Caturra", "SL28", "Typica", "Gesha"]);
+        assert!(Coffee::default().varieties().is_empty());
+    }
+
+    #[test]
+    fn join_varieties_trims_and_drops_duplicates() {
+        let v = vec![" Bourbon ".to_string(), "caturra".into(), "".into(), "BOURBON".into()];
+        assert_eq!(join_varieties(&v), "Bourbon, caturra");
+    }
+
+    #[test]
+    fn title_falls_back_to_farm_then_station() {
+        let c = Coffee { farm: "Hambela".into(), variety: "Heirloom".into(), ..Coffee::default() };
+        assert_eq!(c.title(), "Hambela Heirloom");
+        let c = Coffee { station: "Kamwangi".into(), ..Coffee::default() };
+        assert_eq!(c.title(), "Kamwangi");
+    }
+
+    #[test]
+    fn old_coffees_without_origin_fields_still_load() {
+        let c: Coffee = serde_json::from_str(r#"{"id":"x","roaster":"Onyx","variety":"Gesha"}"#).unwrap();
+        assert_eq!((c.farm.as_str(), c.station.as_str(), c.region.as_str()), ("", "", ""));
+        assert_eq!((c.altitude.as_str(), c.harvest.as_str()), ("", ""));
+        assert_eq!((c.density_gl, c.moisture_pct, c.lat, c.lon), (None, None, None, None));
+    }
+
+    #[test]
+    fn altitude_reads_naturally() {
+        assert_eq!(fmt_altitude("1900"), "1900 m");
+        assert_eq!(fmt_altitude("1800-2100"), "1800–2100 m");
+        assert_eq!(fmt_altitude(" 1800 - 2100 "), "1800–2100 m");
+        assert_eq!(fmt_altitude("1900 masl"), "1900 masl");
+        assert_eq!(fmt_altitude(""), "");
     }
 
     #[test]

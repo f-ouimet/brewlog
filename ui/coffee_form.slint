@@ -1,8 +1,15 @@
 import { AppState } from "state.slint";
-import { Theme, Fmt } from "theme.slint";
-import { Page, Card, Field, Area, SuggestField, ValueSlider, Btn, Muted, SectionTitle } from "widgets.slint";
+import { Theme, Fmt, Bridge } from "theme.slint";
+import { Page, Card, Field, Area, SuggestField, ValueSlider, Btn, Muted, SectionTitle, ChipRow, RemovableChip } from "widgets.slint";
 
 export component CoffeeFormPage inherits Page {
+    // Start at the top each time the form is opened.
+    property <bool> shown: AppState.page == "coffee-edit";
+    changed shown => {
+        if (self.shown) {
+            self.content-y = 0;
+        }
+    }
     Card {
         SectionTitle { text: "About this coffee"; }
         SuggestField {
@@ -16,18 +23,55 @@ export component CoffeeFormPage inherits Page {
             placeholder: "e.g. Hambela Estate";
             text <=> AppState.coffee-form.name;
         }
-        SuggestField {
-            label: "Bean variety";
-            kind: "variety";
-            placeholder: "Gesha, SL28, Bourbon, Heirloom";
-            text <=> AppState.coffee-form.variety;
+        varieties-box := VerticalLayout {
+            spacing: 6px;
+            property <[string]> variety-suggestions: Bridge.suggest("variety", AppState.coffee-form.variety-input, Bridge.revision);
+            Text {
+                text: "Bean varieties";
+                color: Theme.muted;
+                font-size: Theme.font-small;
+            }
+            if AppState.coffee-form.varieties.length > 0: Flickable {
+                height: 34px;
+                content-width: max(self.width, added.preferred-width);
+                interactive: added.preferred-width > self.width;
+                added := HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    height: 34px;
+                    for v[i] in AppState.coffee-form.varieties: RemovableChip {
+                        text: v;
+                        remove => { AppState.remove-variety(i); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Field {
+                    placeholder: AppState.coffee-form.varieties.length == 0 ? "Gesha, SL28, Bourbon, Heirloom" : "Add another (for blends)";
+                    text <=> AppState.coffee-form.variety-input;
+                    accepted => { AppState.add-variety(AppState.coffee-form.variety-input); }
+                }
+                VerticalLayout {
+                    alignment: end;
+                    horizontal-stretch: 0;
+                    Btn {
+                        text: "Add";
+                        kind: 1;
+                        enabled: AppState.coffee-form.variety-input != "";
+                        clicked => { AppState.add-variety(AppState.coffee-form.variety-input); }
+                    }
+                }
+            }
+            if varieties-box.variety-suggestions.length > 0: ChipRow {
+                items: varieties-box.variety-suggestions;
+                picked(v) => { AppState.add-variety(v); }
+            }
         }
-        SuggestField {
-            label: "Producer";
-            kind: "producer";
-            placeholder: "Farm, washing station or producer";
-            text <=> AppState.coffee-form.producer;
-        }
+    }
+
+    Card {
+        SectionTitle { text: "Origin"; }
         SuggestField {
             label: "Country";
             kind: "country";
@@ -35,11 +79,76 @@ export component CoffeeFormPage inherits Page {
             text <=> AppState.coffee-form.country;
         }
         SuggestField {
+            label: "Region (terroir)";
+            kind: "region";
+            placeholder: "Guji, Huila, Nyeri";
+            text <=> AppState.coffee-form.region;
+        }
+        Field {
+            label: "Altitude";
+            placeholder: "1900 or 1800-2100";
+            suffix: "m";
+            text <=> AppState.coffee-form.altitude;
+        }
+        SuggestField {
+            label: "Cooperative / farm";
+            kind: "farm";
+            placeholder: "e.g. Finca La Palma, Hambela Estate";
+            text <=> AppState.coffee-form.farm;
+        }
+        SuggestField {
+            label: "Washing station";
+            kind: "station";
+            placeholder: "e.g. Kamwangi Factory";
+            text <=> AppState.coffee-form.station;
+        }
+        SuggestField {
+            label: "Producer";
+            kind: "producer";
+            placeholder: "Person or family behind it";
+            text <=> AppState.coffee-form.producer;
+        }
+        Field {
+            label: "Map location (optional)";
+            placeholder: "Found automatically, or type 2.53, -75.45";
+            text <=> AppState.coffee-form.location;
+        }
+    }
+
+    Card {
+        SectionTitle { text: "Processing"; }
+        SuggestField {
             label: "Process";
             kind: "process";
             placeholder: "Washed, Natural, Honey";
             text <=> AppState.coffee-form.process;
         }
+        Field {
+            label: "Harvest";
+            placeholder: "e.g. Dec 2025 or 2025/26";
+            text <=> AppState.coffee-form.harvest;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Field {
+                label: "Density";
+                placeholder: "740";
+                suffix: "g/L";
+                input-type: InputType.decimal;
+                text <=> AppState.coffee-form.density;
+            }
+            Field {
+                label: "Moisture";
+                placeholder: "10.5";
+                suffix: "%";
+                input-type: InputType.decimal;
+                text <=> AppState.coffee-form.moisture;
+            }
+        }
+    }
+
+    Card {
+        SectionTitle { text: "Roast"; }
         ValueSlider {
             label: "Roast";
             minimum: 1;

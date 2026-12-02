@@ -4,6 +4,7 @@
 slint::include_modules!();
 
 use crate::export::{import_candidates, import_file, write_exports};
+use crate::geo;
 use crate::merge::merge;
 use crate::model::{Journal, now_ms};
 use crate::paths::Paths;
@@ -14,6 +15,7 @@ use crate::tips::next_brew_tips;
 use crate::view;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -29,6 +31,12 @@ struct Ctx {
     draft: RefCell<Option<BrewForm>>,
     /// Return to the brew tab with the new coffee selected after saving the coffee form.
     coffee_for_brew: RefCell<bool>,
+    /// Map being prepared, map currently shown (keys from `map_key`), its link,
+    /// and coffees whose place search is running.
+    map_wanted: RefCell<String>,
+    map_shown: RefCell<String>,
+    map_url: RefCell<String>,
+    map_lookups: RefCell<HashSet<String>>,
 }
 
 thread_local! {
@@ -77,6 +85,10 @@ pub fn run(paths: Paths) -> Result<(), slint::PlatformError> {
         nav: RefCell::new(Vec::new()),
         draft: RefCell::new(None),
         coffee_for_brew: RefCell::new(false),
+        map_wanted: RefCell::new(String::new()),
+        map_shown: RefCell::new(String::new()),
+        map_url: RefCell::new(String::new()),
+        map_lookups: RefCell::new(HashSet::new()),
     });
     CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
 
@@ -161,10 +173,15 @@ fn select_tab(ctx: &Ctx, ui: &AppWindow, tab: i32) {
 
 // ---------------------------------------------------------------- refreshing
 
-fn refresh_all(ctx: &Ctx, ui: &AppWindow) {
-    let st = ui.global::<AppState>();
+/// Makes every suggestion list ask Rust again.
+fn bump_revision(ui: &AppWindow) {
     let b = ui.global::<Bridge>();
     b.set_revision(b.get_revision().wrapping_add(1));
+}
+
+fn refresh_all(ctx: &Ctx, ui: &AppWindow) {
+    let st = ui.global::<AppState>();
+    bump_revision(ui);
     refresh_list(ctx, ui);
     let cid = st.get_coffee().id.to_string();
     if !cid.is_empty() {
@@ -182,7 +199,8 @@ fn refresh_list(ctx: &Ctx, ui: &AppWindow) {
         1 => GroupBy::Roaster,
         2 => GroupBy::Variety,
         3 => GroupBy::Country,
-        4 => GroupBy::Process,
+        4 => GroupBy::Region,
+        5 => GroupBy::Process,
         _ => GroupBy::Coffee,
     };
     let sort = if st.get_sort_by() == 1 { SortBy::Best } else { SortBy::Recent };
@@ -202,6 +220,144 @@ fn show_coffee(ctx: &Ctx, ui: &AppWindow, id: &str) {
     let method = j.brews_of(id).first().map(|b| b.method.clone()).unwrap_or_default();
     let tips = next_brew_tips(&j, id, &method, s.liked_threshold, s.coarser_is_higher, now);
     st.set_coffee_tips(model(view::tip_rows(&tips)));
+    drop(j);
+    drop(s);
+    update_map(ctx, ui, id);
+}
+
+// ---------------------------------------------------------------- maps
+
+fn map_key(c: &crate::model::Coffee) -> Option<String> {
+    Some(format!("{}|{:.5}|{:.5}|{}", c.id, c.lat?, c.lon?, c.map_zoom.unwrap_or(8)))
+}
+
+fn hide_map(ctx: &Ctx, ui: &AppWindow) {
+    let st = ui.global::<AppState>();
+    st.set_map_ready(false);
+    st.set_map_status("".into());
+    ctx.map_shown.borrow_mut().clear();
+    ctx.map_wanted.borrow_mut().clear();
+}
+
+const MAP_OFFLINE: &str = "Map unavailable right now (no connection?)";
+
+/// Shows the coffee's map: draws it when the place is known, otherwise looks
+/// the place up first (once; the result is saved with the coffee and syncs).
+fn update_map(ctx: &Ctx, ui: &AppWindow, coffee_id: &str) {
+    let st = ui.global::<AppState>();
+    let Some(c) = lock(&ctx.journal).coffee(coffee_id).cloned() else {
+        hide_map(ctx, ui);
+        return;
+    };
+    if !ctx.settings.borrow().show_maps {
+        hide_map(ctx, ui);
+        return;
+    }
+    if let Some(key) = map_key(&c) {
+        if *ctx.map_shown.borrow() == key || *ctx.map_wanted.borrow() == key {
+            return;
+        }
+        *ctx.map_wanted.borrow_mut() = key.clone();
+        st.set_map_ready(false);
+        st.set_map_status("Loading map…".into());
+        let label = if c.location_source == "manual" {
+            "Pinned location".to_string()
+        } else {
+            format!("Around {}", c.location_source)
+        };
+        let (lat, lon, zoom) = (c.lat.unwrap_or_default(), c.lon.unwrap_or_default(), c.map_zoom.unwrap_or(8));
+        let cache = ctx.paths.data_dir.join("map-tiles");
+        let url = geo::osm_link(lat, lon, zoom);
+        std::thread::spawn(move || {
+            let result = geo::render_map(lat, lon, zoom, &cache, &geo::tile_base());
+            let _ = slint::invoke_from_event_loop(move || {
+                with_ctx(|ctx, ui| {
+                    if *ctx.map_wanted.borrow() != key {
+                        return; // another coffee was opened meanwhile
+                    }
+                    let st = ui.global::<AppState>();
+                    match result {
+                        Ok(img) => {
+                            let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                                &img.rgba, img.width, img.height,
+                            );
+                            st.set_map_image(slint::Image::from_rgba8(buf));
+                            st.set_map_label(label.into());
+                            st.set_map_status("".into());
+                            st.set_map_ready(true);
+                            *ctx.map_url.borrow_mut() = url;
+                            *ctx.map_shown.borrow_mut() = key;
+                        }
+                        Err(_) => {
+                            st.set_map_status(MAP_OFFLINE.into());
+                            ctx.map_wanted.borrow_mut().clear();
+                        }
+                    }
+                })
+            });
+        });
+        return;
+    }
+
+    let queries = geo::place_queries(&c);
+    if queries.is_empty() {
+        hide_map(ctx, ui);
+        return;
+    }
+    let not_found = format!("none: {}", queries[0]);
+    if c.location_source == not_found {
+        st.set_map_ready(false);
+        st.set_map_status("Couldn't find this place on the map. You can type its coordinates in Edit.".into());
+        return;
+    }
+    ctx.map_shown.borrow_mut().clear();
+    ctx.map_wanted.borrow_mut().clear();
+    st.set_map_ready(false);
+    st.set_map_status(format!("Finding {} on the map…", queries[0]).into());
+    if !ctx.map_lookups.borrow_mut().insert(c.id.clone()) {
+        return; // already searching
+    }
+    let journal = ctx.journal.clone();
+    let file = ctx.paths.journal_file();
+    std::thread::spawn(move || {
+        let result = geo::lookup(&c, &geo::search_base());
+        if let Ok(found) = &result {
+            let mut j = lock(&journal);
+            // Store it unless the coffee changed meanwhile (edited origin, typed coordinates).
+            if let Some(mut cur) = j.coffee(&c.id).cloned()
+                && cur.lat.is_none()
+                && geo::place_queries(&cur) == geo::place_queries(&c)
+            {
+                match found {
+                    Some((p, q)) => {
+                        cur.lat = Some(p.lat);
+                        cur.lon = Some(p.lon);
+                        cur.map_zoom = Some(p.zoom);
+                        cur.location_source = q.clone();
+                    }
+                    None => cur.location_source = not_found,
+                }
+                j.upsert_coffee(cur);
+                let _ = save_journal(&file, &j);
+            }
+        }
+        let offline = result.is_err();
+        let id = c.id;
+        let _ = slint::invoke_from_event_loop(move || {
+            with_ctx(|ctx, ui| {
+                ctx.map_lookups.borrow_mut().remove(&id);
+                let st = ui.global::<AppState>();
+                if st.get_coffee().id != id {
+                    return;
+                }
+                if offline {
+                    st.set_map_status(MAP_OFFLINE.into());
+                } else {
+                    update_map(ctx, ui, &id);
+                }
+            })
+        });
+    });
 }
 
 fn refresh_choices(ctx: &Ctx, ui: &AppWindow) {
@@ -258,6 +414,8 @@ fn load_settings_into_ui(ctx: &Ctx, ui: &AppWindow) {
     st.set_remote_code(s.remote_code.as_str().into());
     st.set_liked_threshold(s.liked_threshold as f32);
     st.set_coarser_is_higher(s.coarser_is_higher);
+    st.set_show_maps(s.show_maps);
+    st.set_can_open_links(cfg!(not(target_os = "android")));
     if !s.last_sync.is_empty() {
         st.set_sync_status(format!("Last sync: {}", s.last_sync).into());
     }
@@ -397,7 +555,20 @@ fn wire(ui: &AppWindow) {
 
     bridge.on_suggest(|kind, typed, _rev| {
         let mut out = Vec::new();
-        with_ctx(|ctx, _| out = view::suggestions(&lock(&ctx.journal), &kind, &typed));
+        with_ctx(|ctx, ui| {
+            out = view::suggestions(&lock(&ctx.journal), &kind, &typed);
+            if kind == "variety" {
+                // Don't offer varieties already added to the coffee being edited.
+                let added: Vec<String> = ui
+                    .global::<AppState>()
+                    .get_coffee_form()
+                    .varieties
+                    .iter()
+                    .map(|v| crate::model::group_key(&v))
+                    .collect();
+                out.retain(|v| !added.contains(&crate::model::group_key(v)));
+            }
+        });
         strings(out)
     });
     bridge.on_ratio_text(|coffee, water| {
@@ -417,6 +588,16 @@ fn wire(ui: &AppWindow) {
     st.on_refresh_insights(|| with_ctx(|ctx, ui| refresh_insights(ctx, ui)));
     st.on_refresh_imports(|| with_ctx(|ctx, ui| refresh_imports(ctx, ui)));
 
+    st.on_open_map(|| {
+        with_ctx(|ctx, _| {
+            let url = ctx.map_url.borrow().clone();
+            if !url.is_empty() {
+                // Desktop only (the button is hidden on Android).
+                let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+            }
+        })
+    });
+
     st.on_open_coffee(|id| {
         with_ctx(|ctx, ui| {
             show_coffee(ctx, ui, &id);
@@ -431,6 +612,7 @@ fn wire(ui: &AppWindow) {
             *ctx.coffee_for_brew.borrow_mut() = st.get_page().is_empty() && st.get_tab() == 1;
             st.set_coffee_form(view::coffee_form(None));
             st.set_coffee_form_error("".into());
+            bump_revision(ui);
             set_page(ctx, ui, "coffee-edit");
         })
     });
@@ -440,6 +622,7 @@ fn wire(ui: &AppWindow) {
             let form = view::coffee_form(lock(&ctx.journal).coffee(&id));
             st.set_coffee_form(form);
             st.set_coffee_form_error("".into());
+            bump_revision(ui);
             set_page(ctx, ui, "coffee-edit");
         })
     });
@@ -449,6 +632,33 @@ fn wire(ui: &AppWindow) {
             let mut f = st.get_coffee_form();
             f.roast_date = chrono::Local::now().format("%Y-%m-%d").to_string().into();
             st.set_coffee_form(f);
+        })
+    });
+    st.on_add_variety(|typed| {
+        with_ctx(|_, ui| {
+            let st = ui.global::<AppState>();
+            let mut f = st.get_coffee_form();
+            let mut current: Vec<String> = f.varieties.iter().map(|v| v.to_string()).collect();
+            current.push(typed.to_string());
+            // join + split normalises spacing, splits "Bourbon, Caturra" and drops repeats.
+            let all = crate::model::split_varieties(&crate::model::join_varieties(&current));
+            f.varieties = model(all.into_iter().map(SharedString::from).collect());
+            f.variety_input = SharedString::new();
+            st.set_coffee_form(f);
+            bump_revision(ui);
+        })
+    });
+    st.on_remove_variety(|i| {
+        with_ctx(|_, ui| {
+            let st = ui.global::<AppState>();
+            let mut f = st.get_coffee_form();
+            let mut list: Vec<SharedString> = f.varieties.iter().collect();
+            if (i as usize) < list.len() {
+                list.remove(i as usize);
+            }
+            f.varieties = model(list);
+            st.set_coffee_form(f);
+            bump_revision(ui);
         })
     });
     st.on_save_coffee(|| {
@@ -752,6 +962,7 @@ fn wire(ui: &AppWindow) {
                 let mut s = ctx.settings.borrow_mut();
                 s.liked_threshold = ((st.get_liked_threshold() as f64) * 2.0).round() / 2.0;
                 s.coarser_is_higher = st.get_coarser_is_higher();
+                s.show_maps = st.get_show_maps();
                 s.theme = match ui.global::<Theme>().get_mode() {
                     1 => "light",
                     2 => "dark",
