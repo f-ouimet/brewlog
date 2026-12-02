@@ -83,15 +83,16 @@ pub fn next_brew_tips(
         ));
     }
 
-    let variety = coffee.variety.trim();
-    if !variety.is_empty() {
-        let latest_grinder = latest.map(|b| group_key(&b.grinder)).unwrap_or_default();
-        let mut found: Vec<_> = what_worked(j, threshold, method)
-            .into_iter()
-            .filter(|w| group_key(&w.variety) == group_key(variety))
-            .collect();
-        found.sort_by_key(|w| group_key(&w.grinder) != latest_grinder);
-        if let Some(w) = found.first() {
+    // For a blend, use the first of its varieties that has liked brews.
+    let latest_grinder = latest.map(|b| group_key(&b.grinder)).unwrap_or_default();
+    let worked = what_worked(j, threshold, method);
+    let found = coffee.varieties().into_iter().find_map(|variety| {
+        let mut matches: Vec<_> = worked.iter().filter(|w| group_key(&w.variety) == group_key(&variety)).collect();
+        matches.sort_by_key(|w| group_key(&w.grinder) != latest_grinder);
+        matches.first().map(|w| (variety, (*w).clone()))
+    });
+    {
+        if let Some((variety, w)) = &found {
             let mut parts = Vec::new();
             if w.clicks.is_some() {
                 let g = if w.grinder.is_empty() { String::new() } else { format!("{} ", w.grinder) };
@@ -343,6 +344,17 @@ mod tests {
         let t = next_brew_tips(&j, &c, "V60", 8.0, true, now_ms());
         let w = t.iter().find(|t| t.title.starts_with("What worked for Gesha")).expect("variety tip");
         assert!(w.detail.contains("22 clicks"), "{}", w.detail);
+    }
+
+    #[test]
+    fn what_worked_matches_any_variety_of_a_blend() {
+        let mut j = Journal::default();
+        let blend = j.upsert_coffee(Coffee { variety: "Bourbon, Caturra".into(), ..Coffee::default() });
+        let other = j.upsert_coffee(Coffee { variety: "Caturra".into(), ..Coffee::default() });
+        j.upsert_brew(Brew { coffee_id: other, method: "V60".into(), grind_clicks: Some(25.0), score: Some(9.0), ..Brew::default() });
+        let t = next_brew_tips(&j, &blend, "V60", 8.0, true, now_ms());
+        let w = t.iter().find(|t| t.title.starts_with("What worked for Caturra")).expect("variety tip");
+        assert!(w.detail.contains("25 clicks"), "{}", w.detail);
     }
 
     #[test]

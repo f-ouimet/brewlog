@@ -161,10 +161,15 @@ fn select_tab(ctx: &Ctx, ui: &AppWindow, tab: i32) {
 
 // ---------------------------------------------------------------- refreshing
 
-fn refresh_all(ctx: &Ctx, ui: &AppWindow) {
-    let st = ui.global::<AppState>();
+/// Makes every suggestion list ask Rust again.
+fn bump_revision(ui: &AppWindow) {
     let b = ui.global::<Bridge>();
     b.set_revision(b.get_revision().wrapping_add(1));
+}
+
+fn refresh_all(ctx: &Ctx, ui: &AppWindow) {
+    let st = ui.global::<AppState>();
+    bump_revision(ui);
     refresh_list(ctx, ui);
     let cid = st.get_coffee().id.to_string();
     if !cid.is_empty() {
@@ -182,7 +187,8 @@ fn refresh_list(ctx: &Ctx, ui: &AppWindow) {
         1 => GroupBy::Roaster,
         2 => GroupBy::Variety,
         3 => GroupBy::Country,
-        4 => GroupBy::Process,
+        4 => GroupBy::Region,
+        5 => GroupBy::Process,
         _ => GroupBy::Coffee,
     };
     let sort = if st.get_sort_by() == 1 { SortBy::Best } else { SortBy::Recent };
@@ -397,7 +403,20 @@ fn wire(ui: &AppWindow) {
 
     bridge.on_suggest(|kind, typed, _rev| {
         let mut out = Vec::new();
-        with_ctx(|ctx, _| out = view::suggestions(&lock(&ctx.journal), &kind, &typed));
+        with_ctx(|ctx, ui| {
+            out = view::suggestions(&lock(&ctx.journal), &kind, &typed);
+            if kind == "variety" {
+                // Don't offer varieties already added to the coffee being edited.
+                let added: Vec<String> = ui
+                    .global::<AppState>()
+                    .get_coffee_form()
+                    .varieties
+                    .iter()
+                    .map(|v| crate::model::group_key(&v))
+                    .collect();
+                out.retain(|v| !added.contains(&crate::model::group_key(v)));
+            }
+        });
         strings(out)
     });
     bridge.on_ratio_text(|coffee, water| {
@@ -431,6 +450,7 @@ fn wire(ui: &AppWindow) {
             *ctx.coffee_for_brew.borrow_mut() = st.get_page().is_empty() && st.get_tab() == 1;
             st.set_coffee_form(view::coffee_form(None));
             st.set_coffee_form_error("".into());
+            bump_revision(ui);
             set_page(ctx, ui, "coffee-edit");
         })
     });
@@ -440,6 +460,7 @@ fn wire(ui: &AppWindow) {
             let form = view::coffee_form(lock(&ctx.journal).coffee(&id));
             st.set_coffee_form(form);
             st.set_coffee_form_error("".into());
+            bump_revision(ui);
             set_page(ctx, ui, "coffee-edit");
         })
     });
@@ -449,6 +470,33 @@ fn wire(ui: &AppWindow) {
             let mut f = st.get_coffee_form();
             f.roast_date = chrono::Local::now().format("%Y-%m-%d").to_string().into();
             st.set_coffee_form(f);
+        })
+    });
+    st.on_add_variety(|typed| {
+        with_ctx(|_, ui| {
+            let st = ui.global::<AppState>();
+            let mut f = st.get_coffee_form();
+            let mut current: Vec<String> = f.varieties.iter().map(|v| v.to_string()).collect();
+            current.push(typed.to_string());
+            // join + split normalises spacing, splits "Bourbon, Caturra" and drops repeats.
+            let all = crate::model::split_varieties(&crate::model::join_varieties(&current));
+            f.varieties = model(all.into_iter().map(SharedString::from).collect());
+            f.variety_input = SharedString::new();
+            st.set_coffee_form(f);
+            bump_revision(ui);
+        })
+    });
+    st.on_remove_variety(|i| {
+        with_ctx(|_, ui| {
+            let st = ui.global::<AppState>();
+            let mut f = st.get_coffee_form();
+            let mut list: Vec<SharedString> = f.varieties.iter().collect();
+            if (i as usize) < list.len() {
+                list.remove(i as usize);
+            }
+            f.varieties = model(list);
+            st.set_coffee_form(f);
+            bump_revision(ui);
         })
     });
     st.on_save_coffee(|| {

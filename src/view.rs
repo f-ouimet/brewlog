@@ -2,7 +2,10 @@
 //! forms back. No window needed, so all of this is unit-tested.
 
 use crate::app::{BrewForm, BrewRow, CoffeeForm, CoffeeRow, CoffeeView, LikedRow, StepRow, TipRow, WorkedRow};
-use crate::model::{Brew, BrewStep, Coffee, Journal, fmt_num, fmt_steps, fmt_time, group_key, parse_num, parse_time};
+use crate::model::{
+    Brew, BrewStep, Coffee, Journal, fmt_num, fmt_steps, fmt_time, group_key, join_varieties, parse_num, parse_time,
+    split_varieties,
+};
 use crate::stats::{CoffeeSummary, Group, fmt_range, recipe_line, what_worked};
 use crate::tips::{Tip, best_brew, days_off_roast};
 use chrono::{Local, NaiveDateTime, TimeZone};
@@ -66,7 +69,7 @@ fn coffee_row(sm: &CoffeeSummary, now: i64) -> CoffeeRow {
         label: SharedString::new(),
         coffee_id: s(sm.coffee_id.as_str()),
         title: s(sm.title.as_str()),
-        subtitle: s(join_nonempty(&[&sm.roaster, &sm.country, &sm.variety], " · ")),
+        subtitle: s(join_nonempty(&[&sm.roaster, &join_nonempty(&[&sm.region, &sm.country], ", "), &sm.variety], " · ")),
         avg: score_text(sm.avg),
         avg_value: sm.avg.unwrap_or_default() as f32,
         detail: s(detail),
@@ -98,8 +101,15 @@ pub fn coffee_choices(j: &Journal, query: &str, now: i64) -> Vec<CoffeeRow> {
 pub fn coffee_view(j: &Journal, id: &str, now: i64) -> CoffeeView {
     let Some(c) = j.coffee(id) else { return CoffeeView::default() };
     let sm = crate::stats::summaries(j).into_iter().find(|x| x.coffee_id == id);
-    let mut facts: Vec<SharedString> = Vec::new();
-    for (label, v) in [("", &c.variety), ("", &c.country), ("", &c.process), ("By ", &c.producer)] {
+    let mut facts: Vec<SharedString> = c.varieties().into_iter().map(s).collect();
+    let origin = join_nonempty(&[&c.region, &c.country], ", ");
+    for (label, v) in [
+        ("", &origin),
+        ("", &c.process),
+        ("Farm/co-op: ", &c.farm),
+        ("Station: ", &c.station),
+        ("By ", &c.producer),
+    ] {
         if !v.trim().is_empty() {
             facts.push(s(format!("{label}{}", v.trim())));
         }
@@ -304,9 +314,13 @@ pub fn coffee_form(c: Option<&Coffee>) -> CoffeeForm {
         id: s(c.id.as_str()),
         roaster: s(c.roaster.as_str()),
         name: s(c.name.as_str()),
-        variety: s(c.variety.as_str()),
+        varieties: ModelRc::new(VecModel::from(c.varieties().into_iter().map(s).collect::<Vec<_>>())),
+        variety_input: SharedString::new(),
         producer: s(c.producer.as_str()),
+        farm: s(c.farm.as_str()),
+        station: s(c.station.as_str()),
         country: s(c.country.as_str()),
+        region: s(c.region.as_str()),
         process: s(c.process.as_str()),
         roast_level: c.roast_level as f32,
         roast_date: s(c.roast_date.clone().unwrap_or_default()),
@@ -326,9 +340,15 @@ pub fn coffee_from_form(f: &CoffeeForm, existing: Option<&Coffee>) -> Result<Cof
     let mut c = existing.cloned().unwrap_or_default();
     c.roaster = f.roaster.trim().to_string();
     c.name = f.name.trim().to_string();
-    c.variety = f.variety.trim().to_string();
+    // Varieties added as chips, plus anything typed but not added yet.
+    let mut varieties: Vec<String> = f.varieties.iter().map(|v| v.to_string()).collect();
+    varieties.push(f.variety_input.to_string());
+    c.variety = join_varieties(&varieties);
     c.producer = f.producer.trim().to_string();
+    c.farm = f.farm.trim().to_string();
+    c.station = f.station.trim().to_string();
     c.country = f.country.trim().to_string();
+    c.region = f.region.trim().to_string();
     c.process = f.process.trim().to_string();
     c.roast_level = f.roast_level.round().clamp(1.0, 10.0) as u8;
     c.roast_date = roast_date;
@@ -345,9 +365,12 @@ const METHODS: &[&str] = &["V60", "Kalita Wave", "Chemex", "AeroPress", "French 
 pub fn suggestions(j: &Journal, kind: &str, typed: &str) -> Vec<String> {
     let values: Vec<String> = match kind {
         "roaster" => j.live_coffees().map(|c| c.roaster.clone()).collect(),
-        "variety" => j.live_coffees().map(|c| c.variety.clone()).collect(),
+        "variety" => j.live_coffees().flat_map(|c| split_varieties(&c.variety)).collect(),
         "producer" => j.live_coffees().map(|c| c.producer.clone()).collect(),
+        "farm" => j.live_coffees().map(|c| c.farm.clone()).collect(),
+        "station" => j.live_coffees().map(|c| c.station.clone()).collect(),
         "country" => j.live_coffees().map(|c| c.country.clone()).collect(),
+        "region" => j.live_coffees().map(|c| c.region.clone()).collect(),
         "process" => j.live_coffees().map(|c| c.process.clone()).collect(),
         "grinder" => j.live_brews().map(|b| b.grinder.clone()).collect(),
         "method" => j.live_brews().map(|b| b.method.clone()).collect(),
@@ -433,6 +456,7 @@ mod tests {
     use super::*;
     use crate::model::{Brew, BrewStep, Coffee, Journal};
     use crate::app::StepRow;
+    use slint::Model;
 
     const NOW: i64 = 1_764_680_400_000; // 2025-12-02 13:00 UTC
 
@@ -549,7 +573,6 @@ mod tests {
         let last = j.brews_of(&c)[0].clone();
         j.upsert_brew(Brew { steps: vec![BrewStep { water_ml: Some(60.0), at_s: Some(0) }], ..last });
         let f = new_brew_form(&j, &c, 0, NOW);
-        use slint::Model;
         assert_eq!(f.steps.row_count(), 1);
         assert_eq!(f.steps.row_data(0).unwrap().water, "60");
         assert_eq!(f.steps.row_data(0).unwrap().at, "0:00");
@@ -600,6 +623,50 @@ mod tests {
         assert!(coffee_from_form(&f, None).unwrap_err().starts_with("Roast date"));
         f.roast_date = "".into();
         assert_eq!(coffee_from_form(&f, None).unwrap().roast_date, None);
+    }
+
+    #[test]
+    fn coffee_form_round_trips_origin_fields_and_varieties() {
+        let c = Coffee { variety: "Bourbon, Caturra".into(), farm: "Finca X".into(), station: "Beneficio Y".into(), region: "Huila".into(), ..Coffee::default() };
+        let mut f = coffee_form(Some(&c));
+        assert_eq!(f.varieties.row_count(), 2);
+        assert_eq!(f.varieties.row_data(1).unwrap(), "Caturra");
+        assert_eq!((f.farm.as_str(), f.station.as_str(), f.region.as_str()), ("Finca X", "Beneficio Y", "Huila"));
+        f.variety_input = " Typica ".into(); // typed but not added yet: still saved
+        let back = coffee_from_form(&f, None).unwrap();
+        assert_eq!(back.variety, "Bourbon, Caturra, Typica");
+        assert_eq!((back.farm.as_str(), back.station.as_str(), back.region.as_str()), ("Finca X", "Beneficio Y", "Huila"));
+    }
+
+    #[test]
+    fn coffee_view_shows_origin_tags() {
+        let mut j = Journal::default();
+        let id = j.upsert_coffee(Coffee { variety: "Bourbon, Caturra".into(), region: "Huila".into(), country: "Colombia".into(), farm: "Finca X".into(), station: "Beneficio Y".into(), producer: "Ana".into(), ..Coffee::default() });
+        let v = coffee_view(&j, &id, NOW);
+        let facts: Vec<String> = v.facts.iter().map(|f| f.to_string()).collect();
+        for want in ["Bourbon", "Caturra", "Huila, Colombia", "Farm/co-op: Finca X", "Station: Beneficio Y", "By Ana"] {
+            assert!(facts.contains(&want.to_string()), "{want} not in {facts:?}");
+        }
+    }
+
+    #[test]
+    fn variety_suggestions_split_blends() {
+        let mut j = Journal::default();
+        j.upsert_coffee(Coffee { variety: "Bourbon, Caturra".into(), ..Coffee::default() });
+        j.upsert_coffee(Coffee { variety: "Caturra".into(), ..Coffee::default() });
+        assert_eq!(suggestions(&j, "variety", ""), vec!["Caturra", "Bourbon"]);
+        j.upsert_coffee(Coffee { region: "Huila".into(), farm: "Finca X".into(), station: "Beneficio Y".into(), ..Coffee::default() });
+        assert_eq!(suggestions(&j, "region", ""), vec!["Huila"]);
+        assert_eq!(suggestions(&j, "farm", ""), vec!["Finca X"]);
+        assert_eq!(suggestions(&j, "station", ""), vec!["Beneficio Y"]);
+    }
+
+    #[test]
+    fn coffee_row_subtitle_includes_region() {
+        let mut j = Journal::default();
+        j.upsert_coffee(Coffee { roaster: "Onyx".into(), region: "Guji".into(), country: "Ethiopia".into(), variety: "Heirloom".into(), ..Coffee::default() });
+        let rows = coffee_rows(&crate::stats::group(&j, crate::stats::GroupBy::Coffee, crate::stats::SortBy::Recent, ""), NOW);
+        assert_eq!(rows[0].subtitle, "Onyx · Guji, Ethiopia · Heirloom");
     }
 
     #[test]

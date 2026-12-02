@@ -16,8 +16,15 @@ pub struct Coffee {
     pub roaster: String,
     pub name: String,
     pub variety: String,
+    /// Person or estate behind the coffee.
     pub producer: String,
+    /// Cooperative or farm.
+    pub farm: String,
+    /// Washing station / mill.
+    pub station: String,
     pub country: String,
+    /// Region within the country (terroir).
+    pub region: String,
     pub process: String,
     /// 1 (light) to 10 (dark).
     pub roast_level: u8,
@@ -37,7 +44,10 @@ impl Default for Coffee {
             name: String::new(),
             variety: String::new(),
             producer: String::new(),
+            farm: String::new(),
+            station: String::new(),
             country: String::new(),
+            region: String::new(),
             process: String::new(),
             roast_level: 5,
             roast_date: None,
@@ -47,13 +57,19 @@ impl Default for Coffee {
 }
 
 impl Coffee {
-    /// Display name: bag name, else "producer variety", else "roaster coffee".
+    /// Display name: bag name, else "<producer, farm or station> <variety>",
+    /// else "<roaster> coffee".
     pub fn title(&self) -> String {
         let name = self.name.trim();
         if !name.is_empty() {
             return name.to_string();
         }
-        let pv = format!("{} {}", self.producer.trim(), self.variety.trim());
+        let origin = [&self.producer, &self.farm, &self.station]
+            .into_iter()
+            .map(|s| s.trim())
+            .find(|s| !s.is_empty())
+            .unwrap_or("");
+        let pv = format!("{origin} {}", self.variety.trim());
         let pv = pv.trim();
         if !pv.is_empty() {
             return pv.to_string();
@@ -63,6 +79,32 @@ impl Coffee {
         }
         "Unnamed coffee".to_string()
     }
+}
+
+impl Coffee {
+    /// The coffee's varieties: one, or several for blends ("Bourbon, Caturra").
+    pub fn varieties(&self) -> Vec<String> {
+        split_varieties(&self.variety)
+    }
+}
+
+/// Splits "Bourbon, Caturra / SL28" into its varieties. Separators: , / + &
+pub fn split_varieties(s: &str) -> Vec<String> {
+    s.split([',', '/', '+', '&'])
+        .map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|v| !v.is_empty())
+        .collect()
+}
+
+/// Joins varieties as "Bourbon, Caturra", trimming and dropping repeats.
+pub fn join_varieties(varieties: &[String]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for v in varieties.iter().flat_map(|v| split_varieties(v)) {
+        if !out.iter().any(|o| group_key(o) == group_key(&v)) {
+            out.push(v);
+        }
+    }
+    out.join(", ")
 }
 
 /// One pour: how much water, starting when (seconds from the start).
@@ -389,6 +431,33 @@ mod tests {
         assert_eq!(c.title(), "Onyx coffee");
         c.roaster.clear();
         assert_eq!(c.title(), "Unnamed coffee");
+    }
+
+    #[test]
+    fn varieties_split_on_common_separators() {
+        let c = Coffee { variety: "Bourbon, Caturra / SL28 + Typica & Gesha".into(), ..Coffee::default() };
+        assert_eq!(c.varieties(), vec!["Bourbon", "Caturra", "SL28", "Typica", "Gesha"]);
+        assert!(Coffee::default().varieties().is_empty());
+    }
+
+    #[test]
+    fn join_varieties_trims_and_drops_duplicates() {
+        let v = vec![" Bourbon ".to_string(), "caturra".into(), "".into(), "BOURBON".into()];
+        assert_eq!(join_varieties(&v), "Bourbon, caturra");
+    }
+
+    #[test]
+    fn title_falls_back_to_farm_then_station() {
+        let c = Coffee { farm: "Hambela".into(), variety: "Heirloom".into(), ..Coffee::default() };
+        assert_eq!(c.title(), "Hambela Heirloom");
+        let c = Coffee { station: "Kamwangi".into(), ..Coffee::default() };
+        assert_eq!(c.title(), "Kamwangi");
+    }
+
+    #[test]
+    fn old_coffees_without_origin_fields_still_load() {
+        let c: Coffee = serde_json::from_str(r#"{"id":"x","roaster":"Onyx","variety":"Gesha"}"#).unwrap();
+        assert_eq!((c.farm.as_str(), c.station.as_str(), c.region.as_str()), ("", "", ""));
     }
 
     #[test]

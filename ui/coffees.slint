@@ -50,7 +50,7 @@ export component CoffeesPage inherits Page {
     HorizontalLayout {
         spacing: 10px;
         Field {
-            placeholder: "Search roaster, variety, country, notes";
+            placeholder: "Search roaster, variety, region, farm, notes";
             text <=> AppState.query;
             edited => { AppState.refresh-list(); }
         }
@@ -66,10 +66,10 @@ export component CoffeesPage inherits Page {
         spacing: 6px;
         Muted { text: "Group by"; }
         ChipRow {
-            items: ["Coffee", "Roaster", "Variety", "Country", "Process"];
+            items: ["Coffee", "Roaster", "Variety", "Country", "Region", "Process"];
             selected: self.items[AppState.group-by];
             picked(s) => {
-                AppState.group-by = s == "Coffee" ? 0 : s == "Roaster" ? 1 : s == "Variety" ? 2 : s == "Country" ? 3 : 4;
+                AppState.group-by = s == "Coffee" ? 0 : s == "Roaster" ? 1 : s == "Variety" ? 2 : s == "Country" ? 3 : s == "Region" ? 4 : 5;
                 AppState.refresh-list();
             }
         }

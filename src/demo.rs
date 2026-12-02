@@ -12,22 +12,26 @@ pub fn demo_journal() -> Journal {
         chrono::DateTime::from_timestamp_millis(now - days * DAY)
             .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
     };
+    // (roaster, name, varieties, producer, farm/co-op, station, country, region, process, roast, days since roast, notes)
     let coffees = [
-        ("Onyx Coffee Lab", "Hambela Estate", "Heirloom", "Hambela Estate", "Ethiopia", "Natural", 3, 12, "Blueberry, jasmine, dark chocolate"),
-        ("Sey", "La Palma Gesha", "Gesha", "Elías Roa", "Colombia", "Washed", 2, 20, "Bergamot, peach, honey"),
-        ("Square Mile", "Kamwangi AA", "SL28", "Kamwangi Factory", "Kenya", "Washed", 4, 9, "Blackcurrant, grapefruit, cane sugar"),
-        ("Tim Wendelboe", "Finca Tamana", "Caturra", "Elias Roa", "Colombia", "Washed", 3, 30, "Red apple, caramel, cocoa"),
-        ("Onyx Coffee Lab", "Southern Weather", "Blend", "", "", "", 6, 6, "Milk chocolate, toffee, citrus"),
-        ("Friedhats", "Daterra Sweet Collection", "Bourbon", "Daterra", "Brazil", "Natural", 5, 3, "Hazelnut, brown sugar, dried fig"),
+        ("Onyx Coffee Lab", "Hambela Estate", "Heirloom", "", "Hambela Estate", "Dimtu", "Ethiopia", "Guji", "Natural", 3, 12, "Blueberry, jasmine, dark chocolate"),
+        ("Sey", "La Palma Gesha", "Gesha", "Elías Roa", "Finca La Palma", "", "Colombia", "Huila", "Washed", 2, 20, "Bergamot, peach, honey"),
+        ("Square Mile", "Kamwangi AA", "SL28, SL34", "", "New Ngariama Co-op", "Kamwangi Factory", "Kenya", "Kirinyaga", "Washed", 4, 9, "Blackcurrant, grapefruit, cane sugar"),
+        ("Tim Wendelboe", "Finca Tamana", "Caturra", "Elías Roa", "Finca Tamana", "", "Colombia", "Huila", "Washed", 3, 30, "Red apple, caramel, cocoa"),
+        ("Onyx Coffee Lab", "Southern Weather", "Bourbon, Caturra", "", "", "", "", "", "", 6, 6, "Milk chocolate, toffee, citrus"),
+        ("Friedhats", "Daterra Sweet Collection", "Bourbon", "", "Daterra", "", "Brazil", "Cerrado Mineiro", "Natural", 5, 3, "Hazelnut, brown sugar, dried fig"),
     ];
     let mut ids = Vec::new();
-    for (roaster, name, variety, producer, country, process, level, days, notes) in coffees {
+    for (roaster, name, variety, producer, farm, station, country, region, process, level, days, notes) in coffees {
         ids.push(j.upsert_coffee(Coffee {
             roaster: roaster.into(),
             name: name.into(),
             variety: variety.into(),
             producer: producer.into(),
+            farm: farm.into(),
+            station: station.into(),
             country: country.into(),
+            region: region.into(),
             process: process.into(),
             roast_level: level,
             roast_date: roast(days),

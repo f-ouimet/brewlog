@@ -9,7 +9,7 @@ export global AppState {
     callback back();
 
     // ---- coffees list ----
-    in-out property <int> group-by: 0;     // 0 Coffee, 1 Roaster, 2 Variety, 3 Country, 4 Process
+    in-out property <int> group-by: 0;     // 0 Coffee, 1 Roaster, 2 Variety, 3 Country, 4 Region, 5 Process
     in-out property <int> sort-by: 0;      // 0 Recent, 1 Best
     in-out property <string> query;
     in property <[CoffeeRow]> coffee-rows;
@@ -29,6 +29,8 @@ export global AppState {
     callback edit-coffee(string);
     callback save-coffee();
     callback fill-today();
+    callback add-variety(string);
+    callback remove-variety(int);
 
     // ---- brew form ----
     in-out property <BrewForm> brew;

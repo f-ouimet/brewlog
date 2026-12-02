@@ -14,8 +14,9 @@ a small native app on both platforms.
 
 ## What it does
 
-- **Coffees** (one per bag): roaster, name, bean variety, producer, country,
-  process, light-to-dark roast slider, roast date and the roaster's
+- **Coffees** (one per bag): roaster, name, bean varieties (several for
+  blends), country, region (terroir), cooperative / farm, washing station,
+  producer, process, light-to-dark roast slider, roast date and the roaster's
   advertised notes.
 - **Brews**, always linked to a coffee, so every brew of the same bag stays
   together: method, grinder, grinder clicks, coffee (g), water temperature
@@ -23,7 +24,8 @@ a small native app on both platforms.
   and **pour steps** (how much water and when, one row per pour).
 - **Tasting**: advertised notes, your notes, an acidic ↔ bitter slider, a
   weak ↔ strong slider and a score out of 10.
-- **Grouping**: list coffees by roaster, bean variety, country or process, sorted
+- **Grouping**: list coffees by roaster, bean variety, country, region or process
+  (a blend shows up under each of its varieties), sorted
   by most recent or best score, with search.
 - **Next-brew tips**: based on how the last brew tasted, for example "Tasted sour:
   grind finer, try 23 clicks (was 24)" or "Tasted weak: try 1:15.7, 16 g of

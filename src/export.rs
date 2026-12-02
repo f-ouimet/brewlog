@@ -25,7 +25,8 @@ fn to_csv(header: &[&str], rows: Vec<Vec<String>>) -> String {
 /// One row per live brew, with its coffee's details, newest first.
 pub fn brews_csv(j: &Journal) -> String {
     let header = [
-        "brewed_at", "coffee", "roaster", "variety", "producer", "country", "process", "roast_level",
+        "brewed_at", "coffee", "roaster", "variety", "producer", "farm", "station", "country", "region", "process",
+        "roast_level",
         "roast_date", "days_off_roast", "method", "grinder", "grind_clicks", "coffee_g", "water_temp_c",
         "water_ml", "ratio", "brew_time", "steps", "acid_bitter", "strength", "score", "advertised_notes",
         "my_notes", "coffee_id", "brew_id",
@@ -42,7 +43,10 @@ pub fn brews_csv(j: &Journal) -> String {
                 c.roaster.clone(),
                 c.variety.clone(),
                 c.producer.clone(),
+                c.farm.clone(),
+                c.station.clone(),
                 c.country.clone(),
+                c.region.clone(),
                 c.process.clone(),
                 c.roast_level.to_string(),
                 c.roast_date.clone().unwrap_or_default(),
@@ -72,7 +76,7 @@ pub fn brews_csv(j: &Journal) -> String {
 /// One row per live coffee with its brew count and scores.
 pub fn coffees_csv(j: &Journal) -> String {
     let header = [
-        "coffee", "roaster", "name", "variety", "producer", "country", "process", "roast_level",
+        "coffee", "roaster", "name", "variety", "producer", "farm", "station", "country", "region", "process", "roast_level",
         "roast_date", "advertised_notes", "brews", "avg_score", "best_score", "coffee_id",
     ];
     let sums = summaries(j);
@@ -86,7 +90,10 @@ pub fn coffees_csv(j: &Journal) -> String {
                 c.name.clone(),
                 c.variety.clone(),
                 c.producer.clone(),
+                c.farm.clone(),
+                c.station.clone(),
                 c.country.clone(),
+                c.region.clone(),
                 c.process.clone(),
                 c.roast_level.to_string(),
                 c.roast_date.clone().unwrap_or_default(),
@@ -179,7 +186,7 @@ mod tests {
     #[test]
     fn brews_csv_header_and_rows() {
         let (h, rows) = read(&brews_csv(&sample()));
-        assert_eq!(h.join(","), "brewed_at,coffee,roaster,variety,producer,country,process,roast_level,roast_date,days_off_roast,method,grinder,grind_clicks,coffee_g,water_temp_c,water_ml,ratio,brew_time,steps,acid_bitter,strength,score,advertised_notes,my_notes,coffee_id,brew_id");
+        assert_eq!(h.join(","), "brewed_at,coffee,roaster,variety,producer,farm,station,country,region,process,roast_level,roast_date,days_off_roast,method,grinder,grind_clicks,coffee_g,water_temp_c,water_ml,ratio,brew_time,steps,acid_bitter,strength,score,advertised_notes,my_notes,coffee_id,brew_id");
         assert_eq!(rows.len(), 1);
         let col = |name: &str| rows[0][h.iter().position(|x| x == name).unwrap()].clone();
         assert_eq!(col("ratio"), "1:16.7");
@@ -215,10 +222,11 @@ mod tests {
     #[test]
     fn coffees_csv_has_stats() {
         let (h, rows) = read(&coffees_csv(&sample()));
-        assert_eq!(h.join(","), "coffee,roaster,name,variety,producer,country,process,roast_level,roast_date,advertised_notes,brews,avg_score,best_score,coffee_id");
+        assert_eq!(h.join(","), "coffee,roaster,name,variety,producer,farm,station,country,region,process,roast_level,roast_date,advertised_notes,brews,avg_score,best_score,coffee_id");
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0][10], "1");
-        assert_eq!(rows[0][11], "8.5");
+        let col = |name: &str| rows[0][h.iter().position(|x| x == name).unwrap()].clone();
+        assert_eq!(col("brews"), "1");
+        assert_eq!(col("avg_score"), "8.5");
     }
 
     #[test]
