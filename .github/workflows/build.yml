@@ -1,11 +1,15 @@
 name: Build
 
 # Builds the Linux app and the Android APK on every push.
-# Push a tag like v0.1.0 to also publish a GitHub Release with both files.
+# Publishing a release on GitHub (or pushing a tag like v0.1.0) also attaches
+# both files to that release. Tags made on the release page don't fire `push`,
+# hence the `release` trigger.
 on:
   push:
     branches: ["**"]
     tags: ["v*"]
+  release:
+    types: [published]
   pull_request:
   workflow_dispatch:
 
