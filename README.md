@@ -145,6 +145,21 @@ to use another folder. Crashes are written to `crash.log` in the same folder.
 
 To try the app with sample data: `BREWLOG_DATA_DIR=/tmp/brewlog-demo BREWLOG_DEMO=1 brewlog`.
 
+## If the Android app crashes
+
+Brewlog writes what it's doing to Android's system log. To read it, connect the
+phone to a computer with [adb](https://developer.android.com/tools/adb)
+(`sudo apt install adb`), turn on *USB debugging* in the phone's Developer
+options, then run:
+
+```sh
+adb logcat -c                      # clear old messages
+# open Brewlog on the phone, wait for the crash, then:
+adb logcat -d -s brewlog AndroidRuntime DEBUG linker libc > brewlog-crash.txt
+```
+
+Attach `brewlog-crash.txt` to an issue.
+
 ## Development
 
 ```sh

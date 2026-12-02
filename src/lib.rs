@@ -26,21 +26,63 @@ pub fn install_crash_log(data_dir: std::path::PathBuf) {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(data_dir.join("crash.log")) {
             let _ = f.write_all(line.as_bytes());
         }
+        // On Android stderr goes nowhere; logcat is where the message can be read.
+        #[cfg(target_os = "android")]
+        android_log::error(&format!("panic: {info}"));
         previous(info);
     }));
 }
 
+/// Writes to Android's system log (logcat), under the tag "brewlog".
+#[cfg(target_os = "android")]
+pub mod android_log {
+    use std::ffi::{CString, c_char, c_int};
+
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(prio: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+
+    const INFO: c_int = 4;
+    const ERROR: c_int = 6;
+
+    fn write(prio: c_int, msg: &str) {
+        if let Ok(text) = CString::new(msg.replace('\0', " ")) {
+            // SAFETY: both pointers are valid NUL-terminated strings for the duration of the call.
+            unsafe {
+                __android_log_write(prio, c"brewlog".as_ptr(), text.as_ptr());
+            }
+        }
+    }
+
+    pub fn info(msg: &str) {
+        write(INFO, msg);
+    }
+
+    pub fn error(msg: &str) {
+        write(ERROR, msg);
+    }
+}
+
 /// Android entry point (called by NativeActivity through android-activity).
+/// Every step is logged so a start-up failure shows up in `adb logcat -s brewlog`.
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
+    android_log::info(&format!("starting Brewlog {}", env!("CARGO_PKG_VERSION")));
     let internal = app
         .internal_data_path()
         .unwrap_or_else(|| std::path::PathBuf::from("/data/data/dev.brewlog.app/files"));
     let external = app.external_data_path();
+    android_log::info(&format!("data dir {}, external {:?}", internal.display(), external));
     install_crash_log(internal.clone());
-    slint::android::init(app).expect("Slint Android backend failed to start");
-    if let Err(e) = app::run(paths::Paths::android(internal, external)) {
-        eprintln!("brewlog: {e}");
+    if let Err(e) = slint::android::init(app) {
+        android_log::error(&format!("Slint Android backend failed to start: {e}"));
+        return;
+    }
+    android_log::info("Slint backend ready, opening the window");
+    match app::run(paths::Paths::android(internal, external)) {
+        Ok(()) => android_log::info("window closed normally"),
+        Err(e) => android_log::error(&format!("the window couldn't run: {e}")),
     }
 }

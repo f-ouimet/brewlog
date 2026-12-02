@@ -100,6 +100,9 @@ jobs:
           NDK="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"
           export ANDROID_NDK_ROOT="$NDK" ANDROID_NDK_HOME="$NDK" ANDROID_NDK="$NDK"
           echo "Using NDK at $NDK"
+          # Align native code to 16 KB pages: Android 15+ devices with 16 KB
+          # pages can't load libraries built with the old 4 KB alignment.
+          export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
           cargo apk2 build --release --lib
           APK=$(find target -name "*.apk" -path "*release*" | head -1)
           echo "Built $APK"
