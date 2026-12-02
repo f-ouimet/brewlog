@@ -93,6 +93,21 @@ jobs:
             echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
           fi
           echo "CARGO_APK_RELEASE_KEYSTORE=$KS" >> "$GITHUB_ENV"
+          # Show which key signs this APK. Builds signed with different keys
+          # can't update each other ("App not installed" on the phone).
+          PASS="${KEYSTORE_PASSWORD:-android}"
+          [ -n "$KEYSTORE_B64" ] || PASS=android
+          if ! FP=$(keytool -list -v -keystore "$KS" -storepass "$PASS" 2>/dev/null | grep -m1 "SHA256:"); then
+            echo "::error::The ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD secrets don't open a keystore. Re-paste them from scripts/make-keystore.sh."
+            exit 1
+          fi
+          echo "Signing key fingerprint:$FP"
+          echo "### Signing key" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Your key (from repo secrets):$FP" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "⚠️ Throwaway key (no ANDROID_KEYSTORE_B64 secret). This APK can't update an installed Brewlog." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Build APK
         run: |
